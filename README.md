@@ -1,5 +1,7 @@
 # Lobby Legends — Supabase setup
 
+**Existing leagues** — Follow [Match Manager setup](MATCH-MANAGERS.md) for permissions, migration order, friend accounts, verification and publishing. Steps 1 through 4 below are for initial Owner setup only. Never use the Owner promotion script to grant Match Manager access.
+
 The current design and pure league statistics are preserved. Production league data now comes only from Supabase PostgreSQL. There is no automatic fixture or localStorage fallback. Supabase Auth persists the login session in browser storage; it does not store league history there.
 
 ## 1. Create your Supabase project
@@ -7,7 +9,7 @@ The current design and pure league statistics are preserved. Production league d
 1. Create a project in the Supabase dashboard and wait for the database to be ready.
 2. Keep the database password private. The app does not need it or a service-role key.
 3. In the project API settings / Connect dialog, copy the project URL and the public anon key (a publishable key is also supported by the SDK). Never use a service-role or secret key in a NEXT_PUBLIC variable.
-4. Enable Email/password authentication. For this league, disable public signups if only the owner needs an account. Anonymous visitors can still view the league.
+4. Enable Email/password authentication. For this league, keep public signups disabled. Create managers through Auth Users. Anonymous visitors can still view the league.
 5. Configure Auth Site URL for your deployment and allowed redirect URLs for local development and Vercel. The app uses password login, not OAuth.
 
 Official references: [API keys](https://supabase.com/docs/guides/api/api-keys), [password authentication](https://supabase.com/docs/guides/auth/passwords), [RLS](https://supabase.com/docs/guides/database/postgres/row-level-security).
@@ -54,7 +56,7 @@ select id,display_name,role from public.profiles where role='admin';
 
 ```
 
-The same SQL is saved in `supabase/promote-admin.sql`. A partial unique index prevents a second administrator even if an incorrect manual promotion is attempted. Neither viewers nor the app administrator can modify profiles/roles through the public API. To transfer administration, repeat the owner-only SQL with the new UUID.
+The same SQL is saved in `supabase/promote-admin.sql`. A partial unique index prevents a second administrator even if an incorrect manual promotion is attempted. Direct profile writes are disabled. Only the Owner can grant or revoke Match Manager access through the dedicated RPC. To transfer administration, repeat the owner-only SQL with the new UUID.
 
 ## 5. Configure and run the app
 
@@ -80,15 +82,15 @@ Until these setup steps are complete, the app intentionally shows a setup messag
 
 ## Permissions and integrity
 
-- All five application tables have RLS enabled.
+- Public application tables have RLS enabled.
 - Public and signed-in visitors can read players, complete match history/participation, and league settings.
 - A signed-in user can read only their own profile. There are no client profile-write grants/policies.
 - All league INSERT/UPDATE/DELETE policies check the profile whose ID equals auth.uid(). User metadata and client-provided roles cannot grant access.
 - Role checks query the database on each write, so revocation takes effect even with an existing JWT.
 - All privileged helper functions have a fixed empty search_path and qualified object names. The role lookup lives in a non-exposed private schema.
-- save_match is SECURITY INVOKER and uses the same RLS policies. Its explicit admin check also produces a useful error. Creating or editing a match and all ten participation rows is one transaction.
+- After the Match Manager migration, save_match and import_replay use SECURITY DEFINER with explicit role and correction checks. The app cannot write match rows directly except for Owner deletion. Creating or editing a match and all ten participation rows is one transaction.
 - Deferred database constraints enforce exactly five players per team and participant-only MVPs at commit. They also apply to direct database/API writes, not just the app.
-- Unique participation prevents duplicates across teams. Foreign keys protect referenced players. Match deletion cascades only to its participation rows.
+- Unique participation prevents duplicates across teams. Foreign keys protect referenced players. Match deletion cascades to its dependent records. Activity history survives deletion.
 - Timestamps and immutable UUIDs determine match order and rank ties. No win/loss/streak counters are stored.
 - Match version timestamps reject stale edits. The app reloads an atomic snapshot after successful writes and polls every 15 seconds while visible so other browsers receive updates. Focus also refreshes the league.
 - Numeric duration preserves the existing fractional-minute support. Scores are not treated as kills.
@@ -122,7 +124,7 @@ npm run build
 ```
 
 - `npm test` uses Vitest. `test:portable` runs the same pure-statistics cases without worker subprocesses when the host blocks workers.
-- `test:database` applies the actual migration and seed to an isolated embedded PostgreSQL engine (PGlite). It supplies a minimal auth.users/auth.uid test harness and executes SQL as anon, authenticated viewer, and authenticated admin. It tests real grants/RLS/constraints, not a mocked permission function.
+- `test:database` applies the actual migration and seed to an isolated embedded PostgreSQL engine (PGlite). It supplies a minimal auth.users/auth.uid test harness and executes SQL as anon, authenticated viewer, Match Manager and Owner. It tests real grants/RLS/constraints, not a mocked permission function.
 - Covered security cases include public reads; blocked viewer/anon inserts, updates and deletes; blocked profile escalation and forged metadata; one-admin enforcement; admin CRUD; historical player protection; invalid match rollback; stale updates; MVP membership; and role revocation.
 - Hosted Supabase Auth, PostgREST and a real login session must still be verified after project setup. No hosted verification is possible before that project exists.
 - In a staging project, create a second Auth user and leave them as viewer. Confirm all public routes work signed out and as viewer, direct admin URLs deny access, viewer management controls are absent, and admin save/edit/delete/logout work. Use only disposable test matches for deletion checks.

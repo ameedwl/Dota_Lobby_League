@@ -1,0 +1,310 @@
+{
+  "match": {
+    "matchId": "9146505303",
+    "winner": "radiant",
+    "radiantScore": 46,
+    "direScore": 28,
+    "durationSeconds": 2052
+  },
+  "statFields": [
+    "kills",
+    "deaths",
+    "assists",
+    "level",
+    "netWorth",
+    "lastHits",
+    "denies",
+    "gpm",
+    "xpm",
+    "heroDamage",
+    "towerDamage",
+    "heroHealing",
+    "secondsDead"
+  ],
+  "players": [
+    {
+      "slot": 0,
+      "heroId": 50,
+      "stats": [
+        7,
+        5,
+        17,
+        20,
+        10760,
+        33,
+        3,
+        343,
+        716,
+        8021,
+        371,
+        14330,
+        179
+      ]
+    },
+    {
+      "slot": 1,
+      "heroId": 6,
+      "stats": [
+        15,
+        4,
+        11,
+        22,
+        24318,
+        314,
+        16,
+        729,
+        856,
+        19451,
+        20002,
+        0,
+        146
+      ]
+    },
+    {
+      "slot": 2,
+      "heroId": 119,
+      "stats": [
+        3,
+        9,
+        15,
+        16,
+        9881,
+        30,
+        1,
+        315,
+        519,
+        7813,
+        1426,
+        0,
+        261
+      ]
+    },
+    {
+      "slot": 3,
+      "heroId": 2,
+      "stats": [
+        10,
+        7,
+        12,
+        19,
+        15942,
+        179,
+        3,
+        503,
+        633,
+        15707,
+        1508,
+        0,
+        216
+      ]
+    },
+    {
+      "slot": 4,
+      "heroId": 13,
+      "stats": [
+        11,
+        3,
+        21,
+        23,
+        21278,
+        260,
+        3,
+        639,
+        974,
+        23610,
+        8453,
+        0,
+        103
+      ]
+    },
+    {
+      "slot": 128,
+      "heroId": 150,
+      "stats": [
+        10,
+        7,
+        7,
+        16,
+        12223,
+        126,
+        5,
+        415,
+        511,
+        21633,
+        38,
+        125,
+        157
+      ]
+    },
+    {
+      "slot": 129,
+      "heroId": 31,
+      "stats": [
+        5,
+        13,
+        12,
+        13,
+        5488,
+        18,
+        5,
+        224,
+        342,
+        12222,
+        233,
+        0,
+        356
+      ]
+    },
+    {
+      "slot": 130,
+      "heroId": 86,
+      "stats": [
+        3,
+        11,
+        13,
+        17,
+        6877,
+        58,
+        4,
+        271,
+        534,
+        8467,
+        0,
+        415,
+        394
+      ]
+    },
+    {
+      "slot": 131,
+      "heroId": 44,
+      "stats": [
+        4,
+        5,
+        10,
+        18,
+        14761,
+        251,
+        5,
+        456,
+        627,
+        10346,
+        58,
+        0,
+        229
+      ]
+    },
+    {
+      "slot": 132,
+      "heroId": 52,
+      "stats": [
+        6,
+        10,
+        6,
+        19,
+        13677,
+        210,
+        5,
+        454,
+        643,
+        22230,
+        2019,
+        0,
+        424
+      ]
+    }
+  ],
+  "draftRecords": [
+    {
+      "team": 1,
+      "hero_id": 150,
+      "is_pick": true
+    },
+    {
+      "team": 0,
+      "hero_id": 119,
+      "is_pick": true
+    },
+    {
+      "team": 1,
+      "hero_id": 31,
+      "is_pick": true
+    },
+    {
+      "team": 0,
+      "hero_id": 50,
+      "is_pick": true
+    },
+    {
+      "team": 1,
+      "hero_id": 86,
+      "is_pick": true
+    },
+    {
+      "team": 1,
+      "hero_id": 44,
+      "is_pick": true
+    },
+    {
+      "team": 0,
+      "hero_id": 6,
+      "is_pick": true
+    },
+    {
+      "team": 0,
+      "hero_id": 13,
+      "is_pick": true
+    },
+    {
+      "team": 0,
+      "hero_id": 2,
+      "is_pick": true
+    },
+    {
+      "team": 1,
+      "hero_id": 52,
+      "is_pick": true
+    },
+    {
+      "team": 0,
+      "hero_id": 121,
+      "is_pick": false
+    },
+    {
+      "team": 0,
+      "hero_id": 56,
+      "is_pick": false
+    },
+    {
+      "team": 0,
+      "hero_id": 12,
+      "is_pick": false
+    },
+    {
+      "team": 0,
+      "hero_id": 76,
+      "is_pick": false
+    },
+    {
+      "team": 0,
+      "hero_id": 53,
+      "is_pick": false
+    },
+    {
+      "team": 1,
+      "hero_id": 113,
+      "is_pick": false
+    }
+  ],
+  "pickHeroIds": [
+    119,
+    150,
+    50,
+    31,
+    6,
+    13,
+    86,
+    44,
+    2,
+    52
+  ]
+}

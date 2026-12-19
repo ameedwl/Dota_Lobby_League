@@ -8,7 +8,7 @@ export function getSupabase(): SupabaseClient | null {
   return client;
 }
 export function backendError(error: {code?: string; message?: string}): string {
-  if (error.code === "42501" || error.code === "PGRST301") return "Only the league administrator can make changes. Sign in with the admin account.";
+  if (error.code === "42501" || error.code === "PGRST301") return "Permission denied. Check your access or ask the Owner for this change.";
   if (error.code === "23503" && /hero/i.test(error.message??"")) return "Select a known hero. Update the hero catalog for new heroes.";
   if (error.code === "23505" && /match_bans/i.test(error.message??"")) return "A hero can only be banned once per match.";
   if ((error.code === "23503" || error.code === "23001")) return "This player is referenced by match or reward history and cannot be deleted.";

@@ -8,6 +8,7 @@ global.requestAnimationFrame=fn=>fn();
 const React=require("react"),{act}=React,{createRoot}=require("react-dom/client");
 const rootPath=path.resolve(__dirname,"../src"),originalLoad=Module._load;
 let snapshot={players:Array.from({length:10},(_,i)=>({id:"p"+i,name:"Player "+i,nickname:"P"+i,createdAt:"2026-01-01"})),matches:[],settings:{name:"League",season:"I"}};
+let friendRole="viewer",revoked=false;
 let routeId="m1",sessionRole="admin";
 const screenshotMock=require("./screenshot-test-client.cjs")({getRole:()=>sessionRole,getMatches:()=>snapshot.matches});
 dom.window.HTMLDialogElement.prototype.showModal=function(){this.setAttribute("open","");};
@@ -15,8 +16,18 @@ dom.window.HTMLDialogElement.prototype.close=function(){this.removeAttribute("op
 let authEvent,authFailure=false,readFailure=false,saveFailure=false,saved,pushed;
 const client={auth:{async getSession(){return {data:{session:sessionRole?{access_token:"test-session"}:null}};},onAuthStateChange(fn){authEvent=fn;fn("INITIAL_SESSION");return {data:{subscription:{unsubscribe(){}}}};},async getUser(){return {data:{user:sessionRole?{id:"admin"}:null},error:authFailure?{message:"offline"}:null};}},
 storage:screenshotMock.storage,
-from(table){if(table==="players"){let player;return {insert(p){player=p;return this;},update(p){player=p;return this;},eq(){return this;},async select(){if(sessionRole!=="admin")return {data:[],error:{message:"Only admin"}};snapshot.players=snapshot.players.some(p=>p.id===player.id)?snapshot.players.map(p=>p.id===player.id?player:p):[...snapshot.players,player];return {data:[{id:player.id}],error:null};}};}if(table!=="profiles")return screenshotMock.from(table);return {select(){return this;},eq(){return this;},async maybeSingle(){return {data:{role:sessionRole},error:null};}}},
-async rpc(name,args){if(name==="prepare_screenshot_upload"||name==="discard_screenshot_upload"||name==="complete_screenshot_cleanup")return screenshotMock.rpc(name,args);if(name==="league_snapshot")return {data:structuredClone(snapshot),error:readFailure?{message:"offline"}:null};saved=args;return {error:saveFailure?{message:"save failed"}:null};}};
+from(table){
+ if(table==="match_activity")return {select(){return this;},eq(){return this;},order(){return this;},async range(){return {data:[],error:null};}};
+ if(table==="players"){let player;return {insert(p){player=p;return this;},update(p){player=p;return this;},eq(){return this;},async select(){if(sessionRole!=="admin")return {data:[],error:{message:"Only admin"}};snapshot.players=snapshot.players.some(p=>p.id===player.id)?snapshot.players.map(p=>p.id===player.id?player:p):[...snapshot.players,player];return {data:[{id:player.id}],error:null};}};}if(table!=="profiles")return screenshotMock.from(table);return {select(){return this;},eq(){return this;},async maybeSingle(){return {data:{role:sessionRole},error:null};}}},
+async rpc(name,args){
+ if(name==="league_accounts")return {data:[{user_id:"admin",assigned_role:"admin",account:"Owner",registrations:0},
+   {user_id:"friend",assigned_role:friendRole,account:"Friend",revoked_at:revoked?"2026-12-19":null,registrations:0}],error:null};
+ if(name==="set_match_manager"){
+   assert.equal(args.p_user_id,"friend");friendRole=args.p_enabled?"match_manager":"viewer";revoked=!args.p_enabled;
+   return {error:null};
+ }
+ if(name==="match_credits")return {data:{registered:"Match Manager",updated:"You",source:"Manual Entry",lastSource:"Match edit"},error:null};
+ if(name==="prepare_screenshot_upload"||name==="discard_screenshot_upload"||name==="complete_screenshot_cleanup")return screenshotMock.rpc(name,args);if(name==="league_snapshot")return {data:structuredClone(snapshot),error:readFailure?{message:"offline"}:null};saved=args;return {error:saveFailure?{message:"save failed"}:null};}};
 const timers=new Map();let timerId=0;
 global.setInterval=(fn,ms)=>{timers.set(++timerId,{fn,ms});return timerId;};
 global.clearInterval=id=>timers.delete(id);
@@ -77,7 +88,7 @@ async function submit(){await settle(()=>document.querySelector("form").dispatch
  for(let i=0;i<5;i++){assert.equal(values()["radiant"+i],"p"+i);assert.equal(values()["dire"+i],"p"+(i+5));}
  const importedDraft=values();await poll();await focus();assert.deepEqual(values(),importedDraft);
  await fill("mvp","p1");await fill("runner-up-mvp","p6");await submit();
- assert.equal(saved.p_match.playedAt,imported.playedAt);assert.equal(saved.p_match.mvpPlayerId,"p1");assert.equal(saved.p_match.runnerUpMvpPlayerId,"p6");assert.equal(saved.p_match.durationMinutes,38.7);
+ assert.equal(saved.p_match.entry_method,"opendota");assert.equal(saved.p_match.playedAt,imported.playedAt);assert.equal(saved.p_match.mvpPlayerId,"p1");assert.equal(saved.p_match.runnerUpMvpPlayerId,"p6");assert.equal(saved.p_match.durationMinutes,38.7);
  assert.ok(Object.values(values()).every(v=>v===""));
  await settle(()=>root.render(wrap(h(MatchForm,{key:"import-errors"}))));await fill("duration","91");await fill("import-dota-id","bad");await press("Fetch Match");assert.equal(imports,1);assert.equal(values().duration,"91");
  await fill("import-dota-id","777777777");const failedDraft=values();
@@ -98,6 +109,83 @@ async function submit(){await settle(()=>document.querySelector("form").dispatch
  global.fetch=originalFetch;saved=savedManual;
  assert.equal(manualBeforeFetch.duration,"99");
  console.log("PASS OpenDota form: explicit confirmation, ten mappings, unknown/anonymous assignment, no automatic save, manual awards, duplicates, failures, loading, exact time, and polling/focus draft preservation.");
+
+ const supportFile=path.join(__dirname,"../tools/dota-replay-parser/output/support-check/match-9073626519.json");
+ const localFile=fs.existsSync(supportFile)?supportFile:path.join(__dirname,"../tools/dota-replay-parser/output/private-test/match-9073626519.json");
+ const exportData=JSON.parse(fs.readFileSync(fs.existsSync(localFile)?localFile:path.join(__dirname,"fixtures/replay.json"),"utf8"));
+ const previousPlayers=snapshot.players;
+ snapshot.players=previousPlayers.map((player,i)=>({...player,dotaAccountId:i===0?undefined:exportData.players[i].accountId}));
+ await poll();
+ await settle(()=>root.render(wrap(h(MatchForm,{key:"replay-test"}))));
+ const replayDrop=async(name,data)=>settle(()=>{
+   const event=new Event("drop",{bubbles:true,cancelable:true});
+   Object.defineProperty(event,"dataTransfer",{value:{files:[{name,size:data.length,text:async()=>data}]}});
+   document.querySelector(".replay-drop").dispatchEvent(event);
+ });
+ await press("Replay Import");
+ await replayDrop("test.dem","bad");assert.match(document.body.textContent,/Parse .dem/);
+ await replayDrop("test.json","bad");assert.match(document.body.textContent,/Invalid JSON/);
+ await replayDrop("test.json",JSON.stringify(exportData));
+ await replayDrop("replacement.json",JSON.stringify({...exportData,warnings:["New preview"]}));
+ assert.ok(document.body.textContent.includes("New preview"));
+ const browse=document.getElementById("replay-file");
+ Object.defineProperty(browse,"files",{configurable:true,value:[{name:"match.json",size:20000,text:async()=>JSON.stringify(exportData)}]});
+ await settle(()=>browse.dispatchEvent(new Event("change",{bubbles:true})));
+ assert.ok(!document.body.textContent.includes("New preview"));
+ assert.equal(values()["replay-player-0"],"");assert.equal(values()["replay-player-1"],"p1");
+ assert.equal(saved,savedManual);
+ await fill("replay-player-0","p0");await fill("replay-position-0","4");
+ await settle(()=>document.querySelector(".replay-slot input[type=checkbox]").click());
+ await fill("replay-award-0","p5");await fill("replay-award-1","p0");
+ const replayDraft=values();await poll();await poll();await focus();await settle(()=>authEvent("TOKEN_REFRESHED"));
+ assert.deepEqual(values(),replayDraft);assert.equal(saved,savedManual);
+ await press("Manual Entry");await press("Replay Import");assert.deepEqual(values(),replayDraft);
+ saveFailure=true;await press("Save replay match");assert.deepEqual(values(),replayDraft);saveFailure=false;
+ await press("Save replay match");
+ assert.equal(saved.p_create,true);assert.equal(saved.p_mvp,"p5");assert.equal(saved.p_runner,"p0");
+ assert.deepEqual(saved.p_mappings[0],{playerId:"p0",link:true,position:4});
+ assert.deepEqual(saved.p_replay,exportData);assert.equal(pushed,"/matches/"+saved.p_id);
+ snapshot.matches=[{id:"history",updatedAt:"original-version",dotaMatchId:exportData.match.matchId,playedAt:"2026-01-01T00:00:00Z",winner:"dire",
+   participants:exportData.players.map((p,i)=>({team:p.team,playerId:"p"+i,confirmedPosition:i?null:3}))}];
+ await poll();
+ await settle(()=>root.render(wrap(h(MatchForm,{key:"enrich-test"}))));
+ await press("Replay Import");await replayDrop("test.json",JSON.stringify(exportData));
+ assert.equal(values()["replay-target"],"history");
+ assert.ok([...document.querySelectorAll("button")].find(b=>b.textContent==="Create New Match").disabled);
+ await fill("replay-player-0","p0");assert.equal(values()["replay-position-0"],"3");
+ await press("Confirm enrichment");assert.equal(saved.p_create,true);
+ await settle(()=>document.getElementById("review-confirm").click());await focus();await press("Confirm enrichment");
+ assert.equal(saved.p_create,false);assert.equal(saved.p_expected_updated_at,"original-version");
+ assert.ok(saved.p_confirm_date);assert.equal(saved.p_mvp,null);assert.equal(saved.p_id,"history");
+ await press("Cancel import");assert.equal(document.querySelector("#replay-player-0"),null);
+ const replayMatch={...snapshot.matches[0],replayImported:true,participants:exportData.players.map((p,i)=>({
+   ...snapshot.matches[0].participants[i],heroId:p.heroId,kills:p.kills,deaths:p.deaths,assists:p.assists,details:{gpm:p.gpm,xpm:p.xpm,
+     observerWardsPlaced:p.observerWardsPlaced,sentryWardsPlaced:p.sentryWardsPlaced,wardsPurchased:p.wardsPurchased,
+     observerWardsDestroyed:p.observerWardsDestroyed,sentryWardsDestroyed:p.sentryWardsDestroyed,buybacks:p.buybacks}
+ }))};
+ const initialFrom=client.from;
+ client.from=table=>table==="match_replays"?{select(){return this;},eq(){return this;},async single(){return {data:{
+   draft:exportData.draft,player_data:{p0:{inventory:exportData.players[0].inventory}},metadata:{parser:exportData.parser,status:exportData.status}
+ }};}}:initialFrom(table);
+ const {ReplayScoreboard}=require("../src/components/replay-scoreboard");
+ await settle(()=>root.render(wrap(h(ReplayScoreboard,{match:replayMatch,players:snapshot.players}))));
+ assert.equal(document.querySelectorAll(".replay-line").length,10);
+ const {statLabels}=require("../src/lib/replay-display");
+ const ordered=["radiant","dire"].flatMap(team=>replayMatch.participants.filter(p=>p.team===team));
+ document.querySelectorAll(".replay-line").forEach((line,i)=>{
+   const displayed=new Map(Array.from(line.querySelectorAll("dt"),dt=>[dt.textContent,dt.nextElementSibling.textContent]));
+   for(const [key,value] of Object.entries(ordered[i].details)){
+     assert.equal(displayed.get(statLabels[key]),value==null?undefined:String(value));
+   }
+ });
+ assert.equal(document.querySelectorAll(".replay-event").length,exportData.draft.length);
+ assert.ok(document.body.textContent.includes("Inventory"));
+ client.from=initialFrom;
+ await settle(()=>root.render(wrap(h(MatchForm,{key:"replay-edit",match:replayMatch}))));
+ assert.equal(values()["radiant-position-0"],"3");await fill("radiant-position-0","5");await poll();await submit();
+ assert.equal(saved.p_match.participants[0].confirmedPosition,5);
+ snapshot.players=previousPlayers;snapshot.matches=[];saved=savedManual;await poll();
+ console.log("PASS Replay drop, review, mapping, link, position, manual awards, polling, duplicate protection, enrichment and cancel.");
 
  const beforeHeroSave=saved;
  await settle(()=>root.render(wrap(h(MatchForm,{key:"hero-manual"}))));
@@ -128,6 +216,67 @@ async function submit(){await settle(()=>document.querySelector("form").dispatch
  await settle(()=>root.render(wrap(h(require("../src/app/matches/[id]/page").default))));assert.ok(document.body.textContent.includes("Anti-Mage"));assert.ok(document.body.textContent.includes("Draft / Bans"));
  await settle(()=>root.render(wrap(h(require("../src/app/stats/page").default))));assert.ok(document.body.textContent.includes("Most Picked Heroes"));assert.ok(document.body.textContent.includes("1 matches with complete hero data"));
  routeId="p0";await settle(()=>root.render(wrap(h(require("../src/app/players/[id]/page").default))));assert.ok(document.body.textContent.includes("Hero Stats"));assert.ok(document.body.textContent.includes("Anti-Mage"));
+ const region=()=>document.querySelector("#ld-section");
+ const owner=snapshot.players.find(p=>p.id==="p0");
+ const universe={hero:86,previous:128,generation:2,revision:0,settings:null,persona:false};
+ owner.universe=universe;
+ const priorRpc=client.rpc;
+ client.rpc=async(name,args)=>{
+   if(name!=="save_profile_appearance")return priorRpc(name,args);
+   assert.equal(args.p_revision,universe.revision);
+   assert.equal(args.p_player,"p0");
+   universe.settings=args.p_settings;universe.revision++;
+   return {error:null};
+ };
+ await poll();
+ const art=()=>document.querySelector(".lu-art");
+ assert.equal(art().getAttribute("src"),"/dossier/archive.webp");
+ await settle(()=>{for(const img of [art(),document.querySelector(".lu-before img")])img.dispatchEvent(new Event("load"));});
+ const reveal=document.querySelector(".lu-reveal");
+ assert.ok(reveal);
+ await poll();await focus();
+ assert.equal(document.querySelector(".lu-reveal"),reveal);
+ await press("Edit profile appearance");
+ const selectRealm=document.querySelectorAll(".lu-editor select")[1];
+ await settle(()=>{selectRealm.value="undertow";selectRealm.dispatchEvent(new Event("change",{bubbles:true}));});
+ await poll();assert.equal(art().getAttribute("src"),"/dossier/undertow.webp");
+ await press("Mobile preview");assert.ok(document.querySelector(".lu-mobile"));
+ await press("Cancel");assert.equal(art().getAttribute("src"),"/dossier/archive.webp");
+ assert.equal(document.querySelector(".lu-reveal"),null);
+ await press("Edit profile appearance");
+ const pick=document.querySelectorAll(".lu-editor select")[1];
+ await settle(()=>{pick.value="veil";pick.dispatchEvent(new Event("change",{bubbles:true}));});
+ await press("Save appearance");await poll();assert.equal(art().getAttribute("src"),"/dossier/veil.webp");
+ await settle(()=>art().dispatchEvent(new Event("error")));
+ assert.equal(art().getAttribute("src"),"/dossier/eclipse.webp");
+ await press("Edit profile appearance");await press("Restore default appearance");await press("Save defaults");
+ assert.equal(universe.settings,null);
+ universe.persona=true;await poll();
+ assert.ok(art().classList.contains("lu-knight"));
+ const tint=document.querySelector(".lu").style.getPropertyValue("--tint");
+ snapshot.matches=[{...heroMatch,participants:heroMatch.participants.map((p,i)=>i?p:{...p,heroId:86})}];await poll();
+ assert.notEqual(document.querySelector(".lu").style.getPropertyValue("--tint"),tint);
+ assert.equal(art().getAttribute("src"),"/dossier/eclipse.webp");
+ delete owner.universe;client.rpc=priorRpc;snapshot.matches=[heroMatch];await poll();
+ console.log("PASS Living Universes: single reveal, draft persistence, cancel, mobile preview, save, fallback, reset and permanent knight tint.");
+ await press("Positions");assert.match(region().textContent,/No confirmed positions/);
+ await press("Performance");assert.match(region().textContent,/Detailed player statistics aren’t available/);
+ const detailed={...heroMatch,id:"scoreboard",participants:heroMatch.participants.map((p,i)=>i?p:{
+   ...p,heroId:13,confirmedPosition:3,details:{kills:11,deaths:0,assists:6,heroDamage:19321,gpm:0}
+ })};
+ snapshot.matches=[heroMatch,detailed];await poll();
+ const trend=region().querySelector('[aria-label="Trend metric"]');
+ await settle(()=>{trend.value="gpm";trend.dispatchEvent(new Event("change",{bubbles:true}));});
+ assert.match(region().querySelector(".ld-tip").textContent,/GPM · 0/);
+ assert.equal(region().querySelectorAll(".ld-plot i").length,1);
+ await press("Heroes");assert.equal(region().querySelectorAll(".ld-hero").length,2);
+ await press("Positions");assert.match(region().textContent,/Offlane1 game/);
+ await press("Records");assert.equal([...region().querySelectorAll("a")].find(a=>a.textContent.includes("19,321")).getAttribute("href"),"/matches/scoreboard");
+ await press("Match History");assert.match(region().textContent,/11 \/ 0 \/ 6 K\/D\/A/);
+ assert.equal(region().querySelectorAll(".ld-match").length,2);
+ await press("Overview");assert.match(region().textContent,/1 of 2 matches with detailed statistics/);
+ snapshot.matches=[];await poll();assert.match(region().textContent,/No matches yet/);
+ console.log("PASS Dossier: manual, new and detailed profiles, trends with zeroes and gaps, multiple heroes, confirmed roles, records and history.");
  snapshot.matches=[];routeId="m1";saved=beforeHeroSave;global.fetch=originalFetch;
  console.log("PASS Heroes: offline manual entry, searchable catalog, complete/duplicate/conflict validation, bans, edit/remove, OpenDota preview/correction, hero displays and polling/focus preservation.");
  await settle(()=>root.render(wrap(h(MatchForm,{key:"new-draft"}))));
@@ -156,9 +305,12 @@ async function submit(){await settle(()=>document.querySelector("form").dispatch
  snapshot.matches=[{...match,mvpPlayerId:"p7",runnerUpMvpPlayerId:"p2"}];await poll();routeId="p2";
  const ProfilePage=require("../src/app/players/[id]/page").default;
  await settle(()=>root.render(wrap(h(ProfilePage))));
- const awardCard=[...document.querySelectorAll(".stat-card")].find(el=>el.textContent.includes("Runner-up MVP awards"));
- assert.equal(awardCard.querySelector("strong").textContent,"1");
- assert.ok(document.querySelector(".runner-up-award").textContent.includes("P2"));
+ const awardCard=[...document.querySelectorAll(".ld-tally > span")].find(el=>el.textContent.includes("Runner-up MVP"));
+ assert.equal(awardCard.querySelector("b").textContent,"1");
+ await press("Match History");
+ assert.ok(document.querySelector(".ld-match").textContent.includes("Runner-up · P2"));
+ await poll();
+ assert.ok(document.querySelector(".ld-match").textContent.includes("Runner-up · P2"));
  routeId="m1";const DetailPage=require("../src/app/matches/[id]/page").default;
  await settle(()=>root.render(wrap(h(DetailPage))));
  assert.ok(document.querySelector(".match-awards").textContent.includes("Winning team"));
@@ -191,6 +343,12 @@ async function submit(){await settle(()=>document.querySelector("form").dispatch
  console.log("PASS Leaderboard: adjacent derived Runner-up counts, existing sorting, champion and form indicators preserved.");
  const AdminPage=require("../src/app/admin/page").default;
  await settle(()=>root.render(wrap(h(AdminPage))));
+ window.confirm=()=>true;
+ assert.equal(document.querySelectorAll(".account-row").length,2);
+ await press("Grant Match Manager");assert.equal(friendRole,"match_manager");
+ await press("Revoke access");assert.equal(friendRole,"viewer");
+ await press("Restore access");assert.equal(friendRole,"match_manager");
+ console.log("PASS Owner grants, revokes and restores the friend, with no role control for the Owner.");
  await fill("league-name","Unsaved league");await fill("season","Unsaved season");const settingsDraft=values();
  await poll();await focus();assert.deepEqual(values(),settingsDraft);
  const PlayersPage=require("../src/app/players/page").default;
@@ -215,6 +373,29 @@ async function submit(){await settle(()=>document.querySelector("form").dispatch
  snapshot.matches=[{...match,id:screenshotMatchId}];await poll();routeId=screenshotMatchId;
  const publicWrap=child=>h(AuthProvider,null,h(LeagueProvider,null,h(LeagueStatus,null,child)));
  await settle(()=>root.render(publicWrap(h(DetailPage))));
+ sessionRole="match_manager";await focus();
+ assert.ok(document.querySelector(".screenshot-dropzone"));
+ assert.ok(document.body.textContent.includes("Edit match"));assert.ok(!document.body.textContent.includes("Delete match"));
+ assert.ok(document.body.textContent.includes("Registered by Match Manager"));
+ await settle(()=>root.render(publicWrap(h(AdminPage))));
+ for(const title of ["My Recent Activity","Manual Entry","OpenDota Import","Replay Import","Enrich Existing Match","Manage Matches"])
+   assert.ok(document.body.textContent.includes(title),title);
+ assert.ok(!document.body.textContent.includes("User Management"));assert.equal(document.getElementById("league-name"),null);
+ await settle(()=>root.render(publicWrap(h(EditPage))));
+ for(const field of ["radiant0","dire2","winner"])assert.ok(document.getElementById(field).disabled);
+ assert.ok(document.getElementById("played-at").readOnly);
+ assert.ok(!document.getElementById("mvp").disabled);
+ await fill("duration","49");await poll();await focus();assert.equal(values().duration,"49");
+ saveFailure=false;await submit();assert.equal(saved.p_match.durationMinutes,49);
+ await settle(()=>root.render(publicWrap(h(MatchForm,{method:"enrich"}))));
+ await replayDrop("test.json",JSON.stringify(exportData));
+ assert.ok(document.getElementById("replay-target"));
+ assert.equal(document.querySelector(".replay-slot input[type=checkbox]"),null);
+ await settle(()=>root.render(publicWrap(h(AdminPage))));
+ sessionRole="viewer";await focus();assert.ok(!document.body.textContent.includes("My Recent Activity"));
+ assert.ok(document.body.textContent.includes("read-only access"));
+ sessionRole="admin";await focus();await settle(()=>root.render(publicWrap(h(DetailPage))));
+ console.log("PASS Manager dashboard, match controls, protected edits, drafts and revocation.");
  const screenshotSection=()=>document.querySelector(".match-screenshots");
  const choose=async files=>settle(()=>{const input=document.querySelector("#match-screenshot-files");Object.defineProperty(input,"files",{configurable:true,value:files});input.dispatchEvent(new Event("change",{bubbles:true}));});
  const picture=(type="image/png",size=20)=>({name:"screenshot.png",type,size});

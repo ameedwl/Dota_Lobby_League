@@ -9,7 +9,7 @@ import { getSupabase } from "@/lib/supabase";
 import { existingDotaMatch, ImportedMatch, mapImportedPlayers, normalizeMatchId } from "@/lib/opendota";
 
 export function OpenDotaImport({ onApply, disabled: saving }: { onApply: (match: ImportedMatch, ids: string[]) => void; disabled: boolean }) {
-  const { isAdmin, ready, error: authError } = useAuth(), store = useLeague();
+  const { canManageMatches, ready, error: authError } = useAuth(), store = useLeague();
   const [id, setId] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<ImportedMatch | null>(null), [ids, setIds] = useState<string[]>([]);
   const disabled = saving || !!authError;
@@ -19,7 +19,7 @@ export function OpenDotaImport({ onApply, disabled: saving }: { onApply: (match:
   useEffect(() => {
     if (store.hasSnapshot) setIds(previous => previous.map(value => store.players.some(p => p.id === value) ? value : ""));
   }, [store.players, store.hasSnapshot]);
-  if (!isAdmin || !ready) return null;
+  if (!canManageMatches || !ready) return null;
   async function fetchMatch() {
     if (active.current || disabled) return;
     setError("");
@@ -32,7 +32,7 @@ export function OpenDotaImport({ onApply, disabled: saving }: { onApply: (match:
     try {
       const session = await getSupabase()?.auth.getSession();
       const token = session?.data.session?.access_token;
-      if (!token) throw new Error("Sign in as the league administrator to import a match.");
+      if (!token) throw new Error("Sign in as Owner or Match Manager to import a match.");
       const response = await fetch("/api/opendota/match/" + normalized, { headers: { Authorization: "Bearer " + token }, signal: controller.signal });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not retrieve this match from OpenDota.");

@@ -1,4 +1,5 @@
 "use client";
+import type {ReplayRequest} from "./replay";
 import type {RerollCredit} from "./special-event";
 
 import { createContext,useCallback,useContext,useEffect,useRef,useState } from "react";
@@ -15,7 +16,8 @@ type RewardResult=Promise<{reward?:Reward;error:string|null}>;
 type Store=LeagueData&{rerollCredits:RerollCredit[];redeemBirthdayReroll:(credit:string,id:string,revision:number,requestId:string)=>RewardResult;rewardBaseline:RewardBaseline|null;rewardStreaks:RewardStreak[];rewardsV2Ready:boolean;
  rerollReward:(id:string,revision:number,requestId:string)=>RewardResult;resetRewardConfiguration:(id:string,revision:number,requestId:string)=>RewardResult;grantReward:(player:string,reason:string,requestId:string)=>RewardResult;rewardAudit:(id:string)=>Promise<{audit:RewardAudit[];error:string|null}>;rewards:Reward[];rewardCatalog:RewardDefinition[];rewardsReady:boolean;
  rollReward:(id:string)=>Promise<{reward?:Reward;error:string|null}>;configureReward:(id:string,selection:RewardSelection,revision?:number)=>Promise<{reward?:Reward;error:string|null}>;cancelReward:(id:string,reason:string)=>Promise<{reward?:Reward;error:string|null}>;ready:boolean;hasSnapshot:boolean;error:string;settings:LeagueSettings;refresh:()=>Promise<boolean>;
- addMatch:(m:LobbyMatch)=>Promise<string|null>;updateMatch:(m:LobbyMatch)=>Promise<string|null>;deleteMatch:(id:string)=>Promise<string|null>;
+ importReplay:(request:ReplayRequest)=>Promise<string|null>;
+ addMatch:(m:LobbyMatch,openDota?:boolean)=>Promise<string|null>;updateMatch:(m:LobbyMatch)=>Promise<string|null>;deleteMatch:(id:string)=>Promise<string|null>;
  addPlayer:(p:Player)=>Promise<string|null>;updatePlayer:(p:Player)=>Promise<string|null>;deletePlayer:(id:string)=>Promise<string|null>;
  updateSettings:(s:LeagueSettings)=>Promise<string|null>};
 const C=createContext<Store|null>(null);
@@ -50,14 +52,14 @@ export function LeagueProvider({children}:{children:React.ReactNode}){
  },[refresh]);
  // Retry queued object deletion even after navigating away from a deleted match.
  useEffect(()=>{
-  if(!client||!auth.ready||!auth.isAdmin||auth.error)return;
+  if(!client||!auth.ready||!auth.canManageMatches||auth.error)return;
   const cleanup=()=>{void cleanupScreenshotFiles(client).catch(()=>{/* Durable queue retries on the next admin sync. */});};
   cleanup();const interval=setInterval(()=>{if(document.visibilityState==="visible")cleanup();},15000);
   window.addEventListener("focus",cleanup);
   return()=>{clearInterval(interval);window.removeEventListener("focus",cleanup);};
- },[client,auth.ready,auth.isAdmin,auth.error]);
- async function write(operation:()=>PromiseLike<{error:{message:string;code?:string}|null;data?:unknown}>,expectRow=false){
-  if(!client||!auth.ready||!auth.isAdmin)return "Only the league administrator can make changes.";
+ },[client,auth.ready,auth.canManageMatches,auth.error]);
+ async function write(operation:()=>PromiseLike<{error:{message:string;code?:string}|null;data?:unknown}>,expectRow=false,matchWrite=false){
+  if(!client||!auth.ready||!(matchWrite?auth.canManageMatches:auth.isAdmin))return "You do not have permission to make this change.";
   if(auth.error)return auth.error;
   if(busy.current)return "Another change is being saved. Please wait.";
   busy.current=true;
@@ -70,11 +72,11 @@ export function LeagueProvider({children}:{children:React.ReactNode}){
    return null;
   }catch(e){return backendError(e as {message:string;code?:string});}finally{busy.current=false;}
  }
- const saveMatch=(m:LobbyMatch,create:boolean)=>{
+ const saveMatch=(m:LobbyMatch,create:boolean,openDota=false)=>{
   if(existingDotaMatch(data.matches,m.dotaMatchId??"",m.id))return Promise.resolve("This Dota match has already been imported.");
   const issue=validateMatch(m,data.players);
   if(issue)return Promise.resolve(issue);
-  return write(()=>client!.rpc("save_match",{p_match:encodeMatch(m),p_create:create,p_expected_updated_at:m.updatedAt??null}));
+  return write(()=>client!.rpc("save_match",{p_match:{...encodeMatch(m),...(create&&openDota&&{entry_method:"opendota"})},p_create:create,p_expected_updated_at:m.updatedAt??null}),false,true);
  };
  const savePlayer=(p:Player,create:boolean)=>{
   if(p.dotaAccountId!==undefined&&!validDotaAccountId(p.dotaAccountId))return Promise.resolve("Enter a valid Dota Account ID (Steam32).");
@@ -103,7 +105,8 @@ export function LeagueProvider({children}:{children:React.ReactNode}){
    catch{return {audit:[],error:"Could not load reward audit."};}
   },
   cancelReward:(id,reason)=>rewardAction("cancel_reward",{p_reward_id:id,p_reason:reason}),settings,ready,hasSnapshot,error,refresh,
-  addMatch:m=>saveMatch(m,true),updateMatch:m=>saveMatch(m,false),
+  importReplay:args=>write(()=>client!.rpc("import_replay",args),false,true),
+  addMatch:(m,openDota)=>saveMatch(m,true,openDota),updateMatch:m=>saveMatch(m,false),
   deleteMatch:async id=>{const issue=await write(()=>client!.from("matches").delete().eq("id",id).select("id"),true);if(!issue&&client)void cleanupScreenshotFiles(client).catch(()=>{});return issue;},
   addPlayer:p=>savePlayer(p,true),
   updatePlayer:p=>savePlayer(p,false),

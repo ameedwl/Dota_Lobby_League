@@ -1,6 +1,8 @@
 "use client";
 import {FormEvent,useState} from "react";
 import Link from "next/link";
+import {useAuth} from "@/lib/auth";
+import {ManagerDashboard,UserManagement} from "@/components/match-management";
 import {AdminGate} from "@/components/admin-gate";
 import {PageHeader} from "@/components/ui";
 import {useLeague} from "@/lib/store";
@@ -14,6 +16,6 @@ function Admin(){
  <form className="panel" onSubmit={save} style={{marginTop:20}}><h2>League settings</h2><div className="grid two-col">
  <div className="field"><label htmlFor="league-name">League name</label><input id="league-name" required maxLength={80} value={name} onChange={e=>setName(e.target.value)}/></div>
  <div className="field"><label htmlFor="season">Season label</label><input id="season" required maxLength={80} value={season} onChange={e=>setSeason(e.target.value)}/></div></div>
- {message&&<p role="status">{message}</p>}<button className="button" disabled={busy}>{busy?"Saving…":"Save settings"}</button></form></>;
+ {message&&<p role="status">{message}</p>}<button className="button" disabled={busy}>{busy?"Saving…":"Save settings"}</button></form><UserManagement/></>;
 }
-export default function Page(){return <AdminGate><Admin/></AdminGate>;}
+export default function Page(){const {isAdmin,user}=useAuth();return <AdminGate matches>{isAdmin?<Admin key={user?.id}/>:<ManagerDashboard key={user?.id}/>}</AdminGate>;}

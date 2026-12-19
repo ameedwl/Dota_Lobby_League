@@ -17,6 +17,7 @@ export function startWraith(canvas: HTMLCanvasElement, win: Window, doc: Documen
   const allowed = () => !stopped && !motion.matches && !doc.hidden && !(options.ceremonial && completed);
   const clear = () => ctx.clearRect(0, 0, width, height);
   function cancel() {
+    canvas.classList?.remove("wraith-flying");
     if (timer !== undefined) win.clearTimeout(timer);
     if (frame !== undefined) win.cancelAnimationFrame(frame);
     timer = undefined; frame = undefined; route = undefined; battle = undefined; start = undefined; clear();
@@ -26,6 +27,7 @@ export function startWraith(canvas: HTMLCanvasElement, win: Window, doc: Documen
     timer = win.setTimeout(() => {
       timer = undefined;
       if (!allowed()) return;
+      canvas.classList?.add("wraith-flying");
       birthday=!!options.ceremonial || (!!options.birthday && birthdayChance(true,previousBirthday,Math.random()));
       previousBirthday=birthday;
       const event = birthday ? (Math.random()<0.65?"large":"medium") : selectWeightedEvent(eventHistory);
@@ -44,7 +46,7 @@ export function startWraith(canvas: HTMLCanvasElement, win: Window, doc: Documen
     start ??= now;
     const progress = (now - start) / (battle?.duration ?? route!.duration);
     clear();
-    if (progress >= 1) { completed=true; battle = undefined; route = undefined; start = undefined; schedule(); return; }
+    if (progress >= 1) { canvas.classList?.remove("wraith-flying"); completed=true; battle = undefined; route = undefined; start = undefined; schedule(); return; }
     if (battle) drawWraithBattle(ctx, battle, progress);
     else if (route) {
       drawWraith(ctx, route, progress, undefined, birthday);

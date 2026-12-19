@@ -1,0 +1,7 @@
+/output/
+/target/
+__pycache__/
+*.dem
+*.dem.bz2
+*.exe
+*.jar

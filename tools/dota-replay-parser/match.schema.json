@@ -1,0 +1,514 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Lobby Legends local replay v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "source",
+    "parser",
+    "status",
+    "match",
+    "players",
+    "draft",
+    "draftSource",
+    "fieldSources",
+    "warnings"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "source": {
+      "const": "local_replay"
+    },
+    "parser": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "status": {
+      "enum": [
+        "success",
+        "partial"
+      ]
+    },
+    "match": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "matchId",
+        "winner",
+        "durationSeconds",
+        "startTimeUnix",
+        "gameMode",
+        "lobbyType",
+        "radiantScore",
+        "direScore",
+        "humanParticipants",
+        "buildNumber",
+        "patchVersion",
+        "teamCounts"
+      ],
+      "properties": {
+        "matchId": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,19}$"
+        },
+        "winner": {
+          "enum": [
+            "radiant",
+            "dire",
+            null
+          ]
+        },
+        "durationSeconds": {
+          "$ref": "#/definitions/nullableCount"
+        },
+        "startTimeUnix": {
+          "$ref": "#/definitions/nullableCount"
+        },
+        "gameMode": {
+          "$ref": "#/definitions/nullableCount"
+        },
+        "lobbyType": {
+          "$ref": "#/definitions/nullableCount"
+        },
+        "radiantScore": {
+          "$ref": "#/definitions/nullableCount"
+        },
+        "direScore": {
+          "$ref": "#/definitions/nullableCount"
+        },
+        "humanParticipants": {
+          "$ref": "#/definitions/nullableCount"
+        },
+        "buildNumber": {
+          "$ref": "#/definitions/nullableCount"
+        },
+        "patchVersion": {
+          "$ref": "#/definitions/nullableCount"
+        },
+        "teamCounts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "radiant",
+            "dire"
+          ],
+          "properties": {
+            "radiant": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "dire": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "players": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "accountId",
+          "steamId64",
+          "name",
+          "team",
+          "teamSlot",
+          "playerSlot",
+          "resourceIndex",
+          "isBot",
+          "heroId",
+          "heroName",
+          "replayHeroName",
+          "position",
+          "kills",
+          "deaths",
+          "assists",
+          "lastHits",
+          "denies",
+          "level",
+          "gpm",
+          "xpm",
+          "earnedGold",
+          "earnedXp",
+          "netWorth",
+          "heroDamage",
+          "towerDamage",
+          "heroHealing",
+          "secondsDead",
+          "inventory",
+          "backpack",
+          "neutralItem",
+          "derived",
+          "fieldSources"
+        ],
+        "properties": {
+          "accountId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]{0,9}$"
+          },
+          "steamId64": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[1-9][0-9]{0,16}$"
+          },
+          "name": {
+            "$ref": "#/definitions/nullableString"
+          },
+          "team": {
+            "enum": [
+              "radiant",
+              "dire"
+            ]
+          },
+          "teamSlot": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "playerSlot": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "resourceIndex": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "isBot": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "heroId": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "heroName": {
+            "$ref": "#/definitions/nullableString"
+          },
+          "replayHeroName": {
+            "$ref": "#/definitions/nullableString"
+          },
+          "position": {
+            "type": "null"
+          },
+          "kills": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "deaths": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "assists": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "lastHits": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "denies": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "level": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "gpm": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "xpm": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "earnedGold": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "earnedXp": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "netWorth": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "heroDamage": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "towerDamage": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "heroHealing": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "secondsDead": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "inventory": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "minItems": 6,
+            "maxItems": 6,
+            "items": {
+              "$ref": "#/definitions/nullableCount"
+            }
+          },
+          "backpack": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "$ref": "#/definitions/nullableCount"
+            }
+          },
+          "neutralItem": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "derived": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kda",
+              "killParticipation",
+              "heroDamagePerMinute",
+              "towerDamagePerMinute",
+              "deathsPerMinute",
+              "lastHitsPerMinute"
+            ],
+            "properties": {
+              "kda": {
+                "$ref": "#/definitions/nullableRatio"
+              },
+              "killParticipation": {
+                "$ref": "#/definitions/nullableRatio"
+              },
+              "heroDamagePerMinute": {
+                "$ref": "#/definitions/nullableRatio"
+              },
+              "towerDamagePerMinute": {
+                "$ref": "#/definitions/nullableRatio"
+              },
+              "deathsPerMinute": {
+                "$ref": "#/definitions/nullableRatio"
+              },
+              "lastHitsPerMinute": {
+                "$ref": "#/definitions/nullableRatio"
+              }
+            }
+          },
+          "fieldSources": {
+            "$ref": "#/definitions/fieldSources"
+          },
+          "goldLostOnDeath": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "bountyRunesCollected": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "outpostsCaptured": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "observerWardsPlaced": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "sentryWardsPlaced": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "wardsDestroyed": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "observerWardsDestroyed": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "sentryWardsDestroyed": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "campsStacked": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "buybacks": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "goldSpentOnSupport": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "wardsPurchased": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "rawHeroDamageReceived": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "heroDamageReceivedAfterReduction": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "heroDamageReductionPercent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "maximum": 100
+          },
+          "inferredPosition": {
+            "type": "null"
+          },
+          "supportItemPurchases": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    "draft": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "order",
+          "team",
+          "heroId",
+          "isPick"
+        ],
+        "properties": {
+          "order": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "team": {
+            "enum": [
+              "radiant",
+              "dire"
+            ]
+          },
+          "heroId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "isPick": {
+            "type": "boolean"
+          },
+          "pickOrder": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "banOrder": {
+            "$ref": "#/definitions/nullableCount"
+          },
+          "timestampSeconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "draftSource": {
+      "enum": [
+        "match_summary",
+        "replay_footer",
+        null
+      ]
+    },
+    "fieldSources": {
+      "$ref": "#/definitions/fieldSources"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "diagnostics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "coreScoreboard",
+        "unknownHeroIds",
+        "optionalStatsUnavailable",
+        "draft"
+      ],
+      "properties": {
+        "coreScoreboard": {
+          "enum": [
+            "complete",
+            "partial"
+          ]
+        },
+        "unknownHeroIds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "optionalStatsUnavailable": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "draft": {
+          "enum": [
+            "available",
+            "unavailable",
+            "partial",
+            "failed"
+          ]
+        }
+      }
+    }
+  },
+  "definitions": {
+    "nullableCount": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "nullableString": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "fieldSources": {
+      "type": "object",
+      "additionalProperties": {
+        "enum": [
+          "replay_footer",
+          "match_summary",
+          "calculated_game_clock",
+          "replay_header",
+          "calculated_roster",
+          "scoreboard_entity",
+          "calculated_rate",
+          "hero_catalog_lookup",
+          "calculated_match_summary"
+        ]
+      }
+    },
+    "nullableRatio": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    }
+  }
+}

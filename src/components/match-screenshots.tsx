@@ -44,14 +44,14 @@ function ScreenshotPreview({rows,index,url,onIndex,onClose}:{rows:MatchScreensho
  </dialog>;
 }
 
-export function MatchScreenshots({matchId}:{matchId:string}) {
- const {isAdmin,ready,error:authError}=useAuth(),client=getSupabase();
+export function MatchScreenshots({matchId,onChange}:{matchId:string;onChange?:()=>void}) {
+ const {canManageMatches,ready,error:authError}=useAuth(),client=getSupabase();
  const api=useMemo(()=>client?screenshotApi(client):null,[client]);
  const [rows,setRows]=useState<MatchScreenshot[]>([]),[loaded,setLoaded]=useState(false),[error,setError]=useState("");
  const [status,setStatus]=useState(""),[busy,setBusy]=useState(false),[dragging,setDragging]=useState(false);
  const [selected,setSelected]=useState<string|null>(null),[confirmId,setConfirmId]=useState<string|null>(null);
  const input=useRef<HTMLInputElement>(null),working=useRef(false),request=useRef(0),live=useRef(true);
- const allowed=ready&&isAdmin&&!authError;
+ const allowed=ready&&canManageMatches&&!authError;
  const canManage=useRef(allowed);canManage.current=allowed;
  const refresh=useCallback(async()=>{
   if(!api||working.current)return;
@@ -74,6 +74,7 @@ export function MatchScreenshots({matchId}:{matchId:string}) {
   let completed=0;
   try {
    await uploadScreenshots(api,matchId,files,row=>{
+    onChange?.();
     if(live.current)setRows(previous=>[...previous.filter(p=>p.id!==row.id),row].sort((a,b)=>a.sortOrder-b.sortOrder));
    },(count,total)=>{completed=count;if(live.current)setStatus(`Uploading... ${count} / ${total} complete`);},()=>live.current&&canManage.current);
    if(live.current)setStatus("Upload complete");
@@ -84,27 +85,27 @@ export function MatchScreenshots({matchId}:{matchId:string}) {
   if(!api||!canManage.current||working.current)return;
   working.current=true;request.current++;setBusy(true);setError("");setStatus("Removing screenshot...");
   try {
-   const pending=await deleteScreenshot(api,row);
-   if(live.current){setRows(list=>list.filter(p=>p.id!==row.id));setConfirmId(null);setStatus(pending?"Screenshot removed. File cleanup is queued and will retry while an admin is connected.":"Screenshot removed.");}
+   const pending=await deleteScreenshot(api,row);onChange?.();
+   if(live.current){setRows(list=>list.filter(p=>p.id!==row.id));setConfirmId(null);setStatus(pending?"Screenshot removed. File cleanup is queued and will retry while a match editor is connected.":"Screenshot removed.");}
   }catch(e){if(live.current){setStatus("Removal failed");setError(e instanceof Error?e.message:"Could not remove screenshot.");}}
   finally{working.current=false;if(live.current)setBusy(false);}
  }
  const selectedIndex=rows.findIndex(row=>row.id===selected);
  return <section className="panel match-screenshots" aria-labelledby="screenshots-heading">
   <div className="section-row"><h2 id="screenshots-heading" className="section-title">MATCH SCREENSHOTS</h2><span className="muted">{rows.length} / 3 screenshots</span></div>
-  {isAdmin&&<div className={`screenshot-dropzone ${dragging?"dragging":""}`} onDragOver={e=>{e.preventDefault();if(allowed&&!busy)setDragging(true);}} onDragLeave={()=>setDragging(false)} onDrop={e=>{e.preventDefault();setDragging(false);void upload(Array.from(e.dataTransfer.files));}}>
+  {canManageMatches&&<div className={`screenshot-dropzone ${dragging?"dragging":""}`} onDragOver={e=>{e.preventDefault();if(allowed&&!busy)setDragging(true);}} onDragLeave={()=>setDragging(false)} onDrop={e=>{e.preventDefault();setDragging(false);void upload(Array.from(e.dataTransfer.files));}}>
    <input ref={input} id="match-screenshot-files" type="file" accept={SCREENSHOT_TYPES.join(",")} multiple disabled={!allowed||busy||!loaded} onChange={e=>{const files=Array.from(e.target.files??[]);e.target.value="";if(files.length)void upload(files);}}/>
    <button type="button" className="screenshot-browse" disabled={!allowed||busy||!loaded} onClick={()=>input.current?.click()}><strong>Drag &amp; drop match screenshots here</strong><span>or click to browse</span></button>
    <p className="muted">JPEG, PNG or WebP · up to 10 MB each · maximum 3</p>
    {authError&&<p role="alert">{authError}</p>}
   </div>}
   {status&&<p role="status" aria-live="polite">{status}</p>}
-  {error&&<div role="alert" className="alert">{error} <button type="button" className="filter" disabled={busy} onClick={()=>void refresh()}>Retry screenshot list</button>{isAdmin&&client&&<button type="button" className="filter" disabled={busy||!allowed} onClick={async()=>{try{const pending=await cleanupScreenshotFiles(client);setStatus(pending?"File cleanup is still pending.":"File cleanup complete.");}catch{setStatus("File cleanup failed. Reconnect and retry.");}}}>Retry file cleanup</button>}</div>}
+  {error&&<div role="alert" className="alert">{error} <button type="button" className="filter" disabled={busy} onClick={()=>void refresh()}>Retry screenshot list</button>{canManageMatches&&client&&<button type="button" className="filter" disabled={busy||!allowed} onClick={async()=>{try{const pending=await cleanupScreenshotFiles(client);setStatus(pending?"File cleanup is still pending.":"File cleanup complete.");}catch{setStatus("File cleanup failed. Reconnect and retry.");}}}>Retry file cleanup</button>}</div>}
   {!loaded?<p className="muted" role="status">Loading screenshots...</p>:!rows.length&&!error?<p className="muted">No screenshots attached yet.</p>:null}
   <div className="screenshot-gallery">{rows.map((row,i)=><figure key={row.id} className="screenshot-card">
    <button type="button" className="screenshot-thumbnail" aria-label={`Open screenshot ${i+1}`} onClick={()=>setSelected(row.id)}><ScreenshotImage url={api!.publicUrl(row.storagePath)} alt={`Match screenshot ${i+1}`}/></button>
-   <figcaption><span>Screenshot {i+1}</span>{isAdmin&&<button type="button" className="filter" disabled={busy||!allowed} onClick={()=>setConfirmId(row.id)}>Remove screenshot {i+1}</button>}</figcaption>
-   {isAdmin&&confirmId===row.id&&<div className="alert" role="alertdialog" aria-label={`Remove screenshot ${i+1}?`}><p>Remove this screenshot? This cannot be undone.</p><div className="filters"><button type="button" className="button" disabled={busy||!allowed} onClick={()=>void remove(row)}>Confirm removal</button><button type="button" className="button secondary" disabled={busy} onClick={()=>setConfirmId(null)}>Cancel removal</button></div></div>}
+   <figcaption><span>Screenshot {i+1}</span>{canManageMatches&&<button type="button" className="filter" disabled={busy||!allowed} onClick={()=>setConfirmId(row.id)}>Remove screenshot {i+1}</button>}</figcaption>
+   {canManageMatches&&confirmId===row.id&&<div className="alert" role="alertdialog" aria-label={`Remove screenshot ${i+1}?`}><p>Remove this screenshot? This cannot be undone.</p><div className="filters"><button type="button" className="button" disabled={busy||!allowed} onClick={()=>void remove(row)}>Confirm removal</button><button type="button" className="button secondary" disabled={busy} onClick={()=>setConfirmId(null)}>Cancel removal</button></div></div>}
   </figure>)}</div>
   {selectedIndex>=0&&api&&<ScreenshotPreview rows={rows} index={selectedIndex} url={api.publicUrl} onIndex={i=>setSelected(rows[i].id)} onClose={()=>setSelected(null)}/>}
  </section>;

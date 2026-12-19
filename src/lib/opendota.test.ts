@@ -78,7 +78,7 @@ test("account validation, duplicate mappings and snapshot encode/decode", () => 
   assert.equal(decodeSnapshot({ players: [{ ...encoded, created_at: players[0].createdAt }], matches: [] }).players[0].dotaAccountId, "100");
   assert.equal(encodePlayer({ ...players[0], dotaAccountId: undefined }).dota_account_id, null);
 });
-test("server verifies the user and stored admin role using the caller JWT, never token claims", async () => {
+test("server verifies the user and stored match permission using the caller JWT, never token claims", async () => {
   const originalFetch = globalThis.fetch, previousUrl = process.env.NEXT_PUBLIC_SUPABASE_URL, previousKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test-project.invalid";
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test-public-key";
@@ -94,6 +94,8 @@ test("server verifies the user and stored admin role using the caller JWT, never
   try {
     await assert.rejects(verifyImportAdmin(request), e => e instanceof OpenDotaError && e.status === 403);
     role = "admin"; await verifyImportAdmin(request);
+    role = "match_manager"; await verifyImportAdmin(request);
+    role = "viewer"; await assert.rejects(verifyImportAdmin(request), e => e instanceof OpenDotaError && e.status === 403);
     verified = false; await assert.rejects(verifyImportAdmin(request), e => e instanceof OpenDotaError && e.status === 401);
   } finally {
     globalThis.fetch = originalFetch;

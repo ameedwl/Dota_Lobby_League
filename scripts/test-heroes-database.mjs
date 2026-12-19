@@ -8,7 +8,7 @@ export async function migrateHeroes(db,test) {
   after.matches.forEach(m=>{assert.deepEqual(m.bans,[]);delete m.bans;});assert.deepEqual(after,before);
  });
 }
-export async function testHeroes({db,role,test,admin,viewer,players}) {
+export async function testHeroes({db,role,test,admin,viewer,players,replayReady=false}) {
  const id="eeeeeeee-0000-4000-8000-000000000027";
  const payload={id,winner_team:"radiant",played_at:"2026-09-27T12:00:00Z",mvp_player_id:players[0].id,runner_up_mvp_player_id:players[5].id,participants:players.slice(0,10).map((p,i)=>({player_id:p.id,team:i<5?"radiant":"dire",hero_id:i+1})),bans:[{team:"radiant",hero_id:11},{team:"dire",hero_id:12}]};
  const version=async()=>(await db.query("select updated_at from public.matches where id=$1",[id])).rows[0].updated_at;
@@ -20,7 +20,7 @@ export async function testHeroes({db,role,test,admin,viewer,players}) {
  });
  await test("hero catalog matches offline selectors and is not user-writable",async()=>{
   const catalog=JSON.parse(await readFile(new URL("../src/lib/hero-catalog.json",import.meta.url),"utf8"));
-  assert.deepEqual((await db.query("select hero_id as id,name,slug from public.hero_catalog order by hero_id")).rows,catalog);
+  assert.deepEqual((await db.query("select hero_id as id,name,slug from public.hero_catalog order by hero_id")).rows,replayReady?catalog:catalog.filter(h=>h.id!==150)); // Hero 150 arrives in the replay migration.
   await assert.rejects(role(admin,tx=>tx.query("insert into public.hero_catalog values(9999,'Fake','fake')")),e=>e.code==="42501");
  });
  for(const who of ["anon",viewer]) await test(who+" reads heroes/bans but cannot modify them",async()=>{

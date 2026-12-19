@@ -14,6 +14,9 @@ require.extensions[".ts"] = (module, filename) => {
   module._compile(result.outputText, filename);
 };
 require("../src/lib/stats.test.ts");
+require("../src/lib/replay.test.ts");
+require("../src/lib/dossier.test.ts");
+require("../src/lib/universes.test.ts");
 
 
 require("../src/lib/screenshots.test.ts");

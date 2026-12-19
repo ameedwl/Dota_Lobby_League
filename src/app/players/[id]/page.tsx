@@ -1,2 +1,97 @@
-"use client";import {BirthdayCard} from "@/components/events/birthday-event";import {PlayerHeroStats} from "@/components/hero-ui";import {useParams} from "next/navigation";import {useLeague} from "@/lib/store";import {calculatePlayerStats,opponentRecords} from "@/lib/stats";import {Avatar,FormDots,MatchCard,StatCard,AnthemCreatorBadge} from "@/components/ui";
-export default function Page(){const {id}=useParams<{id:string}>(),{players,matches}=useLeague(),stats=calculatePlayerStats(players,matches),s=stats.find(x=>x.player.id===id);if(!s)return <div className="empty">Player not found.</div>;const rank=stats.findIndex(x=>x.player.id===id)+1,recent=matches.filter(m=>m.participants.some(p=>p.playerId===id)),records=opponentRecords(id,players,matches);return <><BirthdayCard profileId={id}/><header className="panel profile-head"><Avatar player={s.player} large/><div><span className="eyebrow">Competitor profile</span><h1 style={{margin:"3px 0"}}>{s.player.nickname}</h1><span className="nickname">{s.player.name}</span><AnthemCreatorBadge playerId={s.player.id}/></div><div className="profile-rank"><span className="muted">CURRENT RANK</span><h1>#{rank}</h1></div></header><div className="grid stats-grid"><StatCard label="Games played" value={s.games}/><StatCard label="Wins / losses" value={`${s.wins} / ${s.losses}`}/><StatCard label="Win rate" value={`${s.winRate.toFixed(1)}%`}/><StatCard label="MVP awards" value={s.mvps}/><StatCard label="Runner-up MVP awards" value={s.runnerUpMvpCount}/><StatCard label="Current streak" value={`${s.currentStreak}${s.streakType??""}`}/><StatCard label="Longest win streak" value={`${s.bestWinStreak}W`}/><div className="stat-card profile-form-stat"><span>Recent form · newest first</span><div style={{marginTop:9}}><FormDots form={s.recentForm}/>{!s.games&&<span className="muted">No matches yet</span>}</div></div></div><PlayerHeroStats id={id} matches={matches}/><div className="grid two-col"><section><div className="section-row"><h2 className="section-title">Complete Match History</h2></div><div className="match-list">{!recent.length&&<div className="empty">No matches played yet.</div>}{recent.map(m=><MatchCard key={m.id} match={m} players={players}/>)}</div></section><section><div className="section-row"><h2 className="section-title">Record vs Rivals</h2></div><div className="panel">{records.map(r=><div key={r.player.id} className="mini-stats" style={{marginTop:0,marginBottom:10}}><span style={{minWidth:110}}><strong>{r.player.nickname}</strong>Opponent</span><span><strong>{r.wins}</strong>Wins</span><span><strong>{r.losses}</strong>Losses</span><span><strong>{r.games?r.rate.toFixed(0)+"%":"—"}</strong>Rate</span></div>)}</div></section></div></>}
+"use client";
+
+import { useMemo, useState } from "react";
+import { useParams } from "next/navigation";
+import Link from "next/link";
+import { Activity, Award, BookOpen, Crown, Flame, History, Medal, Shield, Swords, Trophy } from "lucide-react";
+import { BirthdayCard } from "@/components/events/birthday-event";
+import { AnthemCreatorBadge } from "@/components/ui";
+import { palette, Portrait } from "@/components/dossier/insignia";
+import { Overview, Heroes, Positions, Records, MatchHistory } from "@/components/dossier/career";
+import { Performance } from "@/components/dossier/performance";
+import { useLeague } from "@/lib/store";
+import { calculatePlayerStats } from "@/lib/stats";
+import { byGroup, playerGames } from "@/lib/dossier";
+import { heroName } from "@/lib/heroes";
+import { useAuth } from "@/lib/auth";
+import { resolveWorld, universeState } from "@/lib/universes";
+import { UniverseBanner, type Preview } from "@/components/dossier/universe-banner";
+import { AppearanceEditor } from "@/components/dossier/appearance-editor";
+
+const sections = [
+  ["Overview",BookOpen], ["Performance",Activity], ["Heroes",Swords],
+  ["Positions",Shield], ["Records",Trophy], ["Match History",History],
+] as const;
+type Section = typeof sections[number][0];
+
+export default function Page() {
+  const {id} = useParams<{id:string}>();
+  return <Dossier id={id} key={id}/>;
+}
+
+function Dossier({id}: {id:string}) {
+  const {players,matches} = useLeague();
+  const {isAdmin,error} = useAuth();
+  const [editing,edit] = useState(false);
+  const [section,select] = useState<Section>("Overview");
+  const stat = useMemo(() => calculatePlayerStats(players,matches).find(s => s.player.id === id), [players,matches,id]);
+  const games = useMemo(() => playerGames(id,matches), [id,matches]);
+  const heroes = useMemo(() => byGroup(games,"hero"), [games]);
+  const signature = heroes[0];
+  if (!stat) return <div className="empty">Player not found.</div>;
+  const {player} = stat;
+
+  const state=universeState(player,games);
+  const world=resolveWorld(state,signature?.id);
+  const accent=palette(signature?.id);
+  if(world.accent) Object.assign(accent,{"--sigil":world.accent});
+  const banner=(preview?:Preview)=>(
+      <UniverseBanner stat={stat} state={state} signature={signature?.id} preview={preview}>
+        <div className="ld-identity">
+          <Link className="ld-frame" href="/leaderboard" aria-label={`Leaderboard rank ${stat.rank}`}>
+            <Portrait player={player}/>
+            <span><Crown size={16}/> #{stat.rank}</span>
+          </Link>
+          <div>
+            <span className="ld-kicker">Legend dossier</span>
+            <h1>{player.nickname}</h1>
+            <div className="ld-name">{player.name}</div>
+            <AnthemCreatorBadge playerId={id}/>
+          </div>
+        </div>
+        <div className="stats-grid ld-tally">
+          <span><Swords/><b>{stat.games}</b> Matches</span>
+          <span><Trophy/><b>{stat.games ? stat.winRate.toFixed(1)+"%" : "—"}</b> Win rate</span>
+          <span><Medal/><b>{stat.mvps}</b> MVP</span>
+          <span><Award/><b>{stat.runnerUpMvpCount}</b> Runner-up MVP</span>
+          <span><Flame/><b>{stat.currentWinStreak}</b> Win streak</span>
+          {signature && <span><Shield/><b>{heroName(signature.id)}</b> Most played</span>}
+        </div>
+      </UniverseBanner>
+  );
+  return <>
+    <BirthdayCard profileId={id}/>
+    <article className="ld" style={accent}>
+      {isAdmin && editing && player.universe && !error
+        ? <AppearanceEditor id={id} state={state} close={()=>edit(false)}>{banner}</AppearanceEditor>
+        : banner()}
+      <nav className="ld-tabs" aria-label="Player profile">
+        {sections.map(([name,Icon]) => <button key={name} aria-pressed={section === name}
+          aria-controls="ld-section" onClick={() => select(name)}><Icon size={18}/>{name}</button>)}
+      </nav>
+      {isAdmin && !editing && (player.universe
+        ? <button type="button" className="ld-action lu-open" onClick={()=>edit(true)}>Edit profile appearance</button>
+        : <p>Profile editing requires the Living Universes migration.</p>)}
+      <div id="ld-section" role="region" aria-label={section}>
+        <div key={section} className="ld-enter">
+          {section === "Overview" && <Overview stat={stat} games={games} heroes={heroes} showHeroes={() => select("Heroes")}/>}
+          {section === "Performance" && <Performance games={games} id={id}/>}
+          {section === "Heroes" && <Heroes groups={heroes} total={games.length}/>}
+          {section === "Positions" && <Positions games={games}/>}
+          {section === "Records" && <Records games={games} streak={stat.bestWinStreak}/>}
+          {section === "Match History" && <MatchHistory games={games}/>}
+        </div>
+      </div>
+    </article>
+  </>;
+}

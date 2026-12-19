@@ -3,7 +3,7 @@ import { fetchOpenDotaMatch, normalizeMatchId, OpenDotaError } from "./opendota"
 
 export async function verifyImportAdmin(request: Request): Promise<void> {
   const authorization = request.headers.get("authorization");
-  if (!authorization?.startsWith("Bearer ")) throw new OpenDotaError("Sign in as the league administrator to import a match.", 401);
+  if (!authorization?.startsWith("Bearer ")) throw new OpenDotaError("Sign in as Owner or Match Manager to import a match.", 401);
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) throw new OpenDotaError("The shared league is not configured.", 503);
   // Use the caller's JWT and the public key. No privileged database client.
@@ -14,7 +14,7 @@ export async function verifyImportAdmin(request: Request): Promise<void> {
   const { data, error } = await client.auth.getUser(authorization.slice(7));
   if (error || !data.user) throw new OpenDotaError("Your session expired. Sign in again to import.", 401);
   const profile = await client.from("profiles").select("role").eq("id", data.user.id).maybeSingle();
-  if (profile.error || profile.data?.role !== "admin") throw new OpenDotaError("Only the league administrator can import matches.", 403);
+  if (profile.error || !["admin","match_manager"].includes(profile.data?.role)) throw new OpenDotaError("Match management access required.", 403);
 }
 export async function handleOpenDotaRequest(request: Request, matchId: string, verify = verifyImportAdmin, load = fetchOpenDotaMatch) {
   const headers = { "Cache-Control": "no-store" };

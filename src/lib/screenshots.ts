@@ -48,7 +48,7 @@ function check(error: {message?:string;code?:string} | null) {
   if (!error) return;
   if (error.code === "23505") throw new Error("Screenshot slots changed in another session. Refresh and try again (maximum 3).");
   if (error.code === "23503") throw new Error("This match no longer exists.");
-  if (error.code === "42501") throw new Error("Only the league administrator can manage screenshots.");
+  if (error.code === "42501") throw new Error("Match management access is required for screenshots.");
   throw new Error(error.message || "Screenshot service is unavailable.");
 }
 export function screenshotApi(client: SupabaseClient): ScreenshotApi {
@@ -61,7 +61,7 @@ export function screenshotApi(client: SupabaseClient): ScreenshotApi {
     async upload(path,file) { const r=await bucket.upload(path,file,{contentType:file.type,upsert:false,cacheControl:"3600"});check(r.error); },
     async insert(row) { const r=await client.from("match_screenshots").insert({id:row.id,match_id:row.matchId,storage_path:row.storagePath,sort_order:row.sortOrder}).select(fields).single();check(r.error);return decodeScreenshots([r.data],row.matchId)[0]; },
     async find(id,matchId) { const r=await client.from("match_screenshots").select(fields).eq("id",id).eq("match_id",matchId).maybeSingle();check(r.error);return r.data?decodeScreenshots([r.data],matchId)[0]:null; },
-    async deleteRow(id,matchId) { const r=await client.from("match_screenshots").delete().eq("id",id).eq("match_id",matchId).select("id");check(r.error);if(!r.data?.length && await this.find(id,matchId))throw new Error("Screenshot could not be removed. Check your administrator session."); },
+    async deleteRow(id,matchId) { const r=await client.from("match_screenshots").delete().eq("id",id).eq("match_id",matchId).select("id");check(r.error);if(!r.data?.length && await this.find(id,matchId))throw new Error("Screenshot could not be removed. Check your session."); },
     async discard(path) { const r=await client.rpc("discard_screenshot_upload",{p_path:path});check(r.error);return r.data===true; },
     async pending() { const r=await client.from("screenshot_cleanup").select("storage_path").lte("cleanup_after",new Date().toISOString()).order("created_at").limit(100);check(r.error);return (r.data??[]).map(r=>r.storage_path as string); },
     async removeObject(path) { const r=await bucket.remove([path]);check(r.error); },
@@ -92,7 +92,7 @@ export async function uploadScreenshots(api: ScreenshotApi, matchId: string, fil
   const issue=validateScreenshotFiles(files,current.length);if(issue)throw new Error(issue);
   const used=new Set(current.map(row=>row.sortOrder));
   for (let i=0;i<files.length;i++) {
-    if (!canContinue()) throw new Error("Upload stopped because your administrator session changed.");
+    if (!canContinue()) throw new Error("Upload stopped because your session changed.");
     const id=crypto.randomUUID(),storagePath=screenshotPath(matchId,id,files[i].type);
     const sortOrder=[1,2,3].find(slot=>!used.has(slot))!;
     let row: MatchScreenshot;
@@ -100,7 +100,7 @@ export async function uploadScreenshots(api: ScreenshotApi, matchId: string, fil
     await api.prepare(storagePath);
     try {
       await api.upload(storagePath,files[i]);
-      if (!canContinue()) throw new Error("Upload stopped because your administrator session changed.");
+      if (!canContinue()) throw new Error("Upload stopped because your session changed.");
       row=await api.insert({id,matchId,storagePath,sortOrder});
     } catch (error) {
       // A lost HTTP response may follow a committed insert. Never delete its image.
@@ -110,7 +110,7 @@ export async function uploadScreenshots(api: ScreenshotApi, matchId: string, fil
       else {
         let cleanupPending=false;
         try { await api.discard(storagePath);cleanupPending=(await cleanupScreenshots(api))>0; } catch { cleanupPending=true; }
-        throw new Error(`${error instanceof Error?error.message:"Upload failed."}${cleanupPending?" File cleanup is pending; retry when connected as admin.":""}`);
+        throw new Error(`${error instanceof Error?error.message:"Upload failed."}${cleanupPending?" File cleanup is pending; retry when connected.":""}`);
       }
     }
     used.add(sortOrder);onSaved(row);onProgress(i+1,files.length);

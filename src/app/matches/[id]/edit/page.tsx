@@ -14,4 +14,4 @@ function EditMatchDraft({id}:{id:string}) {
 }
 
 
-export default function Page(){const {id}=useParams<{id:string}>();return <AdminGate><EditMatchDraft key={id} id={id}/></AdminGate>;}
+export default function Page(){const {id}=useParams<{id:string}>();return <AdminGate matches><EditMatchDraft key={id} id={id}/></AdminGate>;}

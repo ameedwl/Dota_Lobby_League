@@ -29,7 +29,7 @@ await db.exec(`
  grant usage on schema storage to anon,authenticated;
  grant select,insert,update,delete on storage.objects to anon,authenticated;
  create schema auth;
- create table auth.users(id uuid primary key,raw_user_meta_data jsonb not null default '{}');
+ create table auth.users(id uuid primary key,email varchar(255),raw_user_meta_data jsonb not null default '{}');
  create function auth.uid() returns uuid language sql stable as $$
  select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
  grant usage on schema auth to anon,authenticated;
@@ -209,6 +209,13 @@ await testRewardsV2({db,role,test,admin,viewer});
 await testBirthday({db,role,test,admin,viewer});
 // Re-run hero/draft/save compatibility against the reward-enabled transaction.
 await testHeroes({db,role,test,admin,viewer,players:initial.players});
+const {testUniverses}=await import("./test-universes-database.mjs");
+await testUniverses({db,role,test,admin,viewer});
+const {testReplay}=await import("./test-replay-database.mjs");
+await testReplay({db,role,test,admin,viewer});
+await testHeroes({db,role,test,admin,viewer,players:initial.players,replayReady:true});
+const {testManagers}=await import("./test-managers-database.mjs");
+await testManagers({db,role,test,admin,viewer});
 await test("role revocation immediately blocks database writes with same user identity",async()=>{
  await db.query("update public.profiles set role='viewer' where id=$1",[admin]);
  await assert.rejects(role(admin,tx=>tx.query("select public.roll_reward(gen_random_uuid())")),code("42501"));
@@ -219,5 +226,3 @@ await test("role revocation immediately blocks database writes with same user id
 });
 console.log("\n"+passed+" database security/integrity checks passed (PostgreSQL via PGlite).");
 }finally{await db.close();}
-
-

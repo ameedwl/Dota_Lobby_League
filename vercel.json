@@ -1,0 +1,5 @@
+{
+  "git": {
+    "deploymentEnabled": { "feature/manager-direct-edits": false }
+  }
+}

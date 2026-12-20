@@ -58,8 +58,8 @@ export function LeagueProvider({children}:{children:React.ReactNode}){
   window.addEventListener("focus",cleanup);
   return()=>{clearInterval(interval);window.removeEventListener("focus",cleanup);};
  },[client,auth.ready,auth.canManageMatches,auth.error]);
- async function write(operation:()=>PromiseLike<{error:{message:string;code?:string}|null;data?:unknown}>,expectRow=false,matchWrite=false){
-  if(!client||!auth.ready||!(matchWrite?auth.canManageMatches:auth.isAdmin))return "You do not have permission to make this change.";
+ async function write(operation:()=>PromiseLike<{error:{message:string;code?:string}|null;data?:unknown}>,expectRow=false,managerAllowed=false){
+  if(!client||!auth.ready||!(managerAllowed?auth.canManageMatches:auth.isAdmin))return "You do not have permission to make this change.";
   if(auth.error)return auth.error;
   if(busy.current)return "Another change is being saved. Please wait.";
   busy.current=true;
@@ -81,7 +81,16 @@ export function LeagueProvider({children}:{children:React.ReactNode}){
  const savePlayer=(p:Player,create:boolean)=>{
   if(p.dotaAccountId!==undefined&&!validDotaAccountId(p.dotaAccountId))return Promise.resolve("Enter a valid Dota Account ID (Steam32).");
   if(p.dotaAccountId&&data.players.some(other=>other.id!==p.id&&other.dotaAccountId===p.dotaAccountId))return Promise.resolve("This Dota Account ID is already assigned to another player.");
-  return write(()=>create?client!.from("players").insert(encodePlayer(p)).select("id"):client!.from("players").update(encodePlayer(p)).eq("id",p.id).select("id"),true);
+  if(create){
+   const normalize=(value:string)=>value.trim().replace(/\s+/g," ").toLowerCase();
+   if(data.players.some(other=>normalize(other.nickname)===normalize(p.nickname)))return Promise.resolve("This username is already registered.");
+   if(p.steamId&&data.players.some(other=>other.steamId&&normalize(other.steamId)===normalize(p.steamId!)))return Promise.resolve("This Steam ID is already registered.");
+   return write(()=>client!.rpc("register_community_player",{
+    p_name:p.name,p_nickname:p.nickname,p_steam_id:p.steamId??null,
+    p_dota_account_id:p.dotaAccountId??null,p_avatar:p.avatarUrl??null
+   }),false,true);
+  }
+  return write(()=>client!.from("players").update(encodePlayer(p)).eq("id",p.id).select("id"),true);
  };
  async function rewardAction(name:string,args:Record<string,unknown>){
   let reward:Reward|undefined;

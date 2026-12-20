@@ -17,6 +17,14 @@ function mock(initial:MatchScreenshot[]=[]) {
   async prepare(){},
   async upload(path){if(failUpload)throw new Error("Storage upload failed");objects.add(path);},
   async insert(row){if(failInsert)throw new Error("Insert failed");if(rows.some(r=>r.matchId===row.matchId&&r.sortOrder===row.sortOrder))throw new Error("Slot already used");const result={...row,createdAt:"2026-09-21T10:00:00Z"};rows.push(result);if(committedResponseLost)throw new Error("Response lost");return result;},
+  async replace(oldId,row){
+    const i=rows.findIndex(r=>r.id===oldId);
+    if(i<0||failInsert)throw new Error("Replacement failed");
+    pending.add(rows[i].storagePath);
+    rows[i]={...row,createdAt:"2026-09-21T10:00:00Z"};
+    if(committedResponseLost)throw new Error("Response lost");
+    return rows[i];
+  },
   async find(id){return rows.find(r=>r.id===id)??null;},
   async deleteRow(id){if(failDelete)throw new Error("Delete denied");const i=rows.findIndex(r=>r.id===id);if(i>=0){pending.add(rows[i].storagePath);rows.splice(i,1);}},
   async discard(path){if(rows.some(r=>r.storagePath===path))return false;pending.add(path);return true;},
@@ -72,6 +80,23 @@ describe("match screenshots",()=>{
  it("does not delete a successfully committed upload when its response is lost",async()=>{
   const m=mock();m.setLostResponse();await uploadScreenshots(m.api,matchId,[file()],()=>{},()=>{});
   assert.equal(m.rows.length,1);assert.equal(m.objects.size,1);assert.equal(m.pending.size,0);
+ });
+ it("replaces at capacity, recovers lost responses and protects the old file on failure",async()=>{
+   const rows=[fixture(1),fixture(2),fixture(3)];
+   for(const fail of [false,true]){
+     const m=mock(rows);
+     const replace=()=>uploadScreenshots(m.api,matchId,[file()],()=>{},()=>{},()=>true,rows[1]);
+     if(fail){
+       m.setInsertFailure();await assert.rejects(replace(),/Replacement failed/);
+       assert.deepEqual(m.rows,rows);assert.ok(m.objects.has(rows[1].storagePath));
+     }else{
+       m.setLostResponse();await replace();await cleanupScreenshots(m.api);
+       assert.notEqual(m.rows[1].id,rows[1].id);assert.equal(m.rows[1].sortOrder,2);
+       assert.ok(!m.objects.has(rows[1].storagePath));
+       await assert.rejects(replace(),/Screenshot changed/);
+     }
+     assert.equal(m.objects.size,3);
+   }
  });
  it("keeps stable ordering after deletion and fills the first free slot",async()=>{
   const m=mock([fixture(1),fixture(2),fixture(3)]);await deleteScreenshot(m.api,m.rows[1]);

@@ -9,6 +9,7 @@ export async function testManagers({db,role,test,admin,viewer}) {
  replay.match.matchId="90199100011";
  // Avoid collisions with accounts already linked by optional real-replay tests.
  replay.players.forEach((p,i)=>{
+   Object.assign(p,{observerWardsPlaced:i,sentryWardsPlaced:2,observerWardsDestroyed:0,sentryWardsDestroyed:1,wardsDestroyed:1,buybacks:1});
    p.accountId=String(30201000+i);
    p.steamId64=String(76561197960265728n+BigInt(p.accountId));
  });
@@ -32,6 +33,45 @@ export async function testManagers({db,role,test,admin,viewer}) {
  });
  const ids=replay.players.map(()=>randomUUID());
  for(const pid of ids)await run(admin,"insert into public.players(id,name,nickname) values($1,'Manager test','M')",[pid]);
+ await run(manager,"select public.request_match_correction($1,'Winner')",[before.matches[0].id]);
+ const prior=await snapshot();
+ await db.exec(await read("../supabase/migrations/202612200001_manager_direct_edits.sql"));
+ const register=(who,username="Nova",steam="777777",account=3993912,picture=null)=>
+   run(who,"select public.register_community_player('New Player',$1,$2,$3,$4) id",[username,steam,account,picture]);
+ await test("upgrade preserves history, old requests and Owner. No more request RPC",async()=>{
+   assert.deepEqual(await snapshot(),prior);
+   assert.deepEqual((await accounts()).filter(a=>a.assigned_role==="admin").map(a=>a.user_id),[admin]);
+   await denied(run(manager,"select public.request_match_correction($1,'Winner')",[before.matches[0].id]));
+ });
+ await test("player creation only, duplicate identities, reserved persona, photo and role boundaries",async()=>{
+   for(const who of ["anon",viewer])await denied(register(who));
+   for(const picture of ["javascript:alert(1)","https://example.invalid/track.png","data:image/jpeg;base64,/9j/AA=="]){
+     await assert.rejects(register(manager,"Nova",null,null,picture),/picture/);
+   }
+   await assert.rejects(register(manager,"Nova",null,1268324585),/permanent persona/);
+   await assert.rejects(register(manager," ",null,null),/username/);
+   await assert.rejects(register(manager,"\u00a0\u2002",null,null),/username/);
+   await assert.rejects(register(manager,"Nova",null,4294967295),e=>e.code==="23514");
+   // 160x160 solid navy JPEG, matching the registration form's thumbnail dimensions.
+   const avatar="data:image/jpeg;base64,/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCACgAKADASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFgEBAQEAAAAAAAAAAAAAAAAAAAQH/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AmgBpKQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB/9k=";
+   const [{id:pid}]=await register(manager,"Nova","777777",3993912,avatar);
+   for(const args of [["  noVA ",null,null],["New alias","777777",null],["Another",null,3993912]]){
+     await assert.rejects(register(manager,...args),e=>e.code==="23505");
+   }
+   assert.deepEqual(await run(manager,"update public.players set avatar_url='bad',dota_account_id=null where id=$1 returning id",[pid]),[]);
+   assert.deepEqual(await run(manager,"delete from public.players where id=$1 returning id",[pid]),[]);
+   const created=(await snapshot()).players.find(p=>p.id===pid);
+   assert.equal(created.dota_account_id,3993912);
+   assert.equal(created.avatar_url,avatar);
+   const events=await run(manager,"select * from public.match_activity where action='Player created'");
+   assert.equal(events.length,1);assert.equal(events[0].changes.Player,pid);
+   assert.equal(events[0].changes["Picture included"],true);
+   assert.ok(!JSON.stringify(events).includes("base64"));
+   await register(admin,"Owner created",null,null);
+   assert.equal((await run(manager,"select * from public.match_activity where action='Player created'")).length,1);
+   await denied(run(manager,"update public.player_universes set settings=null"));
+   await denied(run(manager,"select public.save_profile_appearance($1,0,'{}')",[pid]));
+ });
  const map=ids.map((playerId,i)=>({playerId,link:false,position:i%5+1}));
  const manual={id,played_at:"2026-11-01T21:00:00Z",winner_team:"dire",
    participants:ids.map((player_id,i)=>({player_id,team:replay.players[i].team}))};
@@ -51,17 +91,28 @@ export async function testManagers({db,role,test,admin,viewer}) {
    const open={...manual,id:randomUUID(),entry_method:"opendota",dota_match_id:"90199100013"};
    await save(open);
    assert.equal((await credits(open.id)).source,"OpenDota Import");
-   await denied(save({...await get(open.id),dota_match_id:null}));
+   await save({...await get(open.id),dota_match_id:"90199100013"});
    await assert.rejects(save({...open,id:randomUUID(),dota_match_id:"0"+open.dota_match_id}),e=>e.code==="23505");
  });
- await test("published winner, date, team swaps and replacements require Owner. Requests do not edit history",async()=>{
+ await test("manager edits winner, chronology, lineups, replacements and MVPs without approval",async()=>{
    const m=await get();
-   for(const patch of [{winner_team:"radiant",mvp_player_id:null,runner_up_mvp_player_id:null},
-     {played_at:"2026-11-02"}, {participants:m.participants.map(p=>({...p,team:p.team==="dire"?"radiant":"dire"}))},
-     {participants:m.participants.map((p,i)=>i?p:{...p,player_id:before.players[0].id})}])await denied(save({...m,...patch}));
-   await run(manager,"select public.request_match_correction($1,'Winner')",[id]);
-   assert.deepEqual(await get(),m);
-   await assert.rejects(save({...m,mvp_player_id:ids[1]}),/MVP/);
+   await assert.rejects(save({...m,winner_team:"radiant"}),/MVP/);
+   await assert.rejects(save({...m,participants:m.participants.map((p,i)=>i?p:m.participants[1])}));
+   const changed=m.participants.map(p=>({...p,player_id:p.player_id===ids[1]?before.players[0].id:p.player_id,
+     team:p.player_id===ids[2]?"dire":p.player_id===ids[7]?"radiant":p.team}));
+   await save({...m,winner_team:"radiant",mvp_player_id:ids[0],runner_up_mvp_player_id:ids[5],
+     played_at:"2026-11-02T21:15:00Z",duration_minutes:50,radiant_score:41,dire_score:24,participants:changed});
+   const edited=await get();
+   assert.equal(edited.winner_team,"radiant");assert.equal(edited.radiant_score,41);
+   assert.equal(edited.duration_minutes,50);assert.equal(edited.mvp_player_id,ids[0]);
+   assert.equal(edited.participants.find(p=>p.player_id===ids[7]).team,"radiant");
+   assert.ok(!edited.participants.some(p=>p.player_id===ids[1]));
+   await assert.rejects(save(m),e=>e.code==="40001");
+   const changes=await run(manager,"select changes from public.match_activity where match_id=$1 and action='Match edited' order by id desc limit 1",[id]);
+   assert.equal(changes[0].changes.Teams.previous[ids[2]],"radiant");
+   assert.equal(changes[0].changes.Teams.updated[ids[2]],"dire");
+   assert.equal(changes[0].changes.Winner.updated,"radiant");
+   await save({...m,updated_at:edited.updated_at});
    const copy={...manual,id:randomUUID()};await save(copy,admin);
    await save({...await get(copy.id),winner_team:"radiant"},admin);
    assert.equal((await get(copy.id)).winner_team,"radiant");
@@ -82,6 +133,21 @@ export async function testManagers({db,role,test,admin,viewer}) {
    assert.deepEqual(next.reward_streaks,old.reward_streaks);
    assert.ok(next.players.filter(p=>ids.includes(p.id)).every(p=>p.dota_account_id===null));
    assert.equal((await credits(id)).source,"Manual Entry");
+   await assert.rejects(save({...updated,dota_match_id:null}),/Replay player/);
+   await assert.rejects(save({...updated,participants:updated.participants.map((p,i)=>i?p:{...p,player_id:before.players[0].id})}),/Replay player/);
+   assert.deepEqual(await get(),updated);
+ });
+ await test("replay edit keeps original support statistics and KDA after repeat enrichment",async()=>{
+   await assert.rejects(register(manager,"Second alias",null,replay.players[0].accountId),/replay history/);
+   const m=await get();
+   await save({...m,notes:"Checked",participants:m.participants.map(p=>({...p,kills:777}))});
+   const edited=await get();
+   for(const [i,pid] of ids.entries()){
+     const row=edited.participants.find(p=>p.player_id===pid);
+     assert.equal(row.kills,replay.players[i].kills);
+     for(const key of ["observerWardsPlaced","sentryWardsPlaced","observerWardsDestroyed","sentryWardsDestroyed","buybacks"])
+       assert.equal(row.details[key],replay.players[i][key]);
+   }
  });
  await test("two competing replay creates yield one registration and one rejection",async()=>{
    const json=structuredClone(replay);json.match.matchId="90199100012";
@@ -102,6 +168,32 @@ export async function testManagers({db,role,test,admin,viewer}) {
    await run(manager,"delete from public.match_screenshots where id=$1",[shot]);
    assert.equal((await remove()).length,1);
    await run(manager,"select public.complete_screenshot_cleanup($1)",[path]);
+ });
+ const replace=(who,newId,newPath,oldId=shot)=>run(who,"select public.replace_match_screenshot($1,$2,$3,$4) as shot",[id,oldId,newId,newPath]);
+ await test("atomic screenshot replacement at capacity, rollback, old-file cleanup and audit",async()=>{
+   for(let i=1;i<=3;i++){
+     const sid=i===1?shot:randomUUID(),key="matches/"+id+"/"+sid+".png";
+     await run(manager,"select public.prepare_screenshot_upload($1)",[key]);
+     await run(manager,"insert into storage.objects(bucket_id,name) values('match-screenshots',$1)",[key]);
+     await run(manager,"insert into public.match_screenshots(id,match_id,storage_path,sort_order) values($1,$2,$3,$4)",[sid,id,key,i]);
+   }
+   const fresh=randomUUID(),next="matches/"+id+"/"+fresh+".webp";
+   for(const who of ["anon",viewer,manager])await denied(replace(who,fresh,next));
+   await run(manager,"select public.prepare_screenshot_upload($1)",[next]);
+   await assert.rejects(replace(manager,fresh,next),/Upload the screenshot/);
+   await run(manager,"insert into storage.objects(bucket_id,name) values('match-screenshots',$1)",[next]);
+   await assert.rejects(replace(manager,fresh,next,randomUUID()),e=>e.code==="40001");
+   await assert.rejects(replace(manager,fresh,"matches/"+randomUUID()+"/"+fresh+".webp"),/path/);
+   assert.deepEqual(await remove(),[]);
+   const result=(await replace(manager,fresh,next))[0].shot;
+   assert.equal(result.id,fresh);assert.equal(result.sort_order,1);
+   assert.equal((await run("anon","select * from public.match_screenshots where match_id=$1",[id])).length,3);
+   assert.equal((await remove()).length,1);
+   await run(manager,"select public.complete_screenshot_cleanup($1)",[path]);
+   assert.deepEqual(await run(manager,"delete from storage.objects where name=$1 returning id",[next]),[]);
+   await denied(run(manager,"update public.match_screenshots set storage_path='bad'"));
+   const log=(await run(manager,"select changes from public.match_activity where action='Screenshot replaced'"))[0];
+   assert.deepEqual(log.changes.Screenshot,{previous:shot,updated:fresh});
  });
  await test("direct API privileges deny roles, profile art, rewards, player IDs, raw edits and log tampering",async()=>{
    for(const who of [manager,viewer,"anon"]){
@@ -136,7 +228,7 @@ export async function testManagers({db,role,test,admin,viewer}) {
  await test("activity is private, immutable, has trusted identity, change details, registration counts and persistent deletions",async()=>{
    const mine=await run(manager,"select * from public.match_activity");
    assert.ok(mine.every(a=>a.actor_id===manager&&a.actor_role==="match_manager"));
-   const edit=mine.find(a=>a.action==="Match edited");
+   const edit=mine.find(a=>a.action==="Match edited"&&a.changes.MVP?.updated===ids[5]);
    assert.equal(edit.changes.MVP.updated,ids[5]);assert.equal(edit.changes["Runner-up MVP"].updated,ids[0]);
    assert.ok(edit.changes.Positions);
    for(const name of ["Replay imported","Historical match enriched","Screenshot uploaded","Screenshot removed","Correction requested"])
@@ -163,6 +255,12 @@ export async function testManagers({db,role,test,admin,viewer}) {
    await run(admin,"select public.grant_reward_roll($1,'Owner test',gen_random_uuid())",[ids[2]]);
    await run(admin,"select public.roll_reward($1)",[awards[0].id]);
    await run(admin,"select public.reroll_reward($1,1,gen_random_uuid())",[awards[0].id]);
+   const ledger=(await snapshot()).rewards;
+   await save({...await get(last),winner_team:"radiant"});
+   const corrected=await snapshot();
+   assert.equal(corrected.reward_streaks.find(r=>r.player_id===ids[5]).current_streak,0);
+   assert.deepEqual(corrected.rewards,ledger);
+   assert.equal((await run(admin,"select id from public.match_activity where action='Reward review' and match_id=$1",[last])).length,1);
    assert.deepEqual(await run(manager,"select * from public.reward_admin_audit"),[]);
    assert.equal((await run(admin,"update public.players set dota_account_id=30201000 where id=$1 returning id",[ids[0]])).length,1);
    assert.equal((await run(admin,"update public.league_settings set season='Managed' returning id")).length,1);
@@ -173,6 +271,7 @@ export async function testManagers({db,role,test,admin,viewer}) {
  });
  await test("revocation blocks same-session requests and Storage immediately. Restore works",async()=>{
    await prepare(manager);await access(false);
+   await denied(register(manager,"Revoked",null,null));await denied(replace(manager,shot,path));
    await denied(save(manual));await denied(load(id));await denied(upload(manager));await denied(credits(id));
    assert.deepEqual(await run(manager,"select * from public.match_activity"),[]);
    await access(true);assert.equal((await credits(id)).registered,"You");

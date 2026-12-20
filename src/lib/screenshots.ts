@@ -36,6 +36,7 @@ export interface ScreenshotApi {
   prepare(path: string): Promise<void>;
   upload(path: string, file: File): Promise<void>;
   insert(row: Omit<MatchScreenshot,"createdAt">): Promise<MatchScreenshot>;
+  replace(oldId:string,row:Omit<MatchScreenshot,"createdAt">): Promise<MatchScreenshot>;
   find(id: string, matchId: string): Promise<MatchScreenshot | null>;
   deleteRow(id: string, matchId: string): Promise<void>;
   discard(path: string): Promise<boolean>;
@@ -60,6 +61,13 @@ export function screenshotApi(client: SupabaseClient): ScreenshotApi {
     async prepare(path) { const r=await client.rpc("prepare_screenshot_upload",{p_path:path});check(r.error); },
     async upload(path,file) { const r=await bucket.upload(path,file,{contentType:file.type,upsert:false,cacheControl:"3600"});check(r.error); },
     async insert(row) { const r=await client.from("match_screenshots").insert({id:row.id,match_id:row.matchId,storage_path:row.storagePath,sort_order:row.sortOrder}).select(fields).single();check(r.error);return decodeScreenshots([r.data],row.matchId)[0]; },
+    async replace(oldId,row) {
+      const r=await client.rpc("replace_match_screenshot",{
+        p_match_id:row.matchId,p_old_id:oldId,p_new_id:row.id,p_path:row.storagePath,
+      });
+      check(r.error);
+      return decodeScreenshots([r.data],row.matchId)[0];
+    },
     async find(id,matchId) { const r=await client.from("match_screenshots").select(fields).eq("id",id).eq("match_id",matchId).maybeSingle();check(r.error);return r.data?decodeScreenshots([r.data],matchId)[0]:null; },
     async deleteRow(id,matchId) { const r=await client.from("match_screenshots").delete().eq("id",id).eq("match_id",matchId).select("id");check(r.error);if(!r.data?.length && await this.find(id,matchId))throw new Error("Screenshot could not be removed. Check your session."); },
     async discard(path) { const r=await client.rpc("discard_screenshot_upload",{p_path:path});check(r.error);return r.data===true; },
@@ -85,23 +93,26 @@ export function cleanupScreenshotFiles(client: SupabaseClient): Promise<number> 
   cleanupRequests.set(client,promise);return promise;
 }
 export async function uploadScreenshots(api: ScreenshotApi, matchId: string, files: File[], onSaved: (row: MatchScreenshot)=>void,
-  onProgress: (completed:number,total:number)=>void, canContinue: ()=>boolean = ()=>true): Promise<void> {
+  onProgress: (completed:number,total:number)=>void, canContinue: ()=>boolean = ()=>true, replace?:MatchScreenshot): Promise<void> {
   const basic=validateScreenshotFiles(files,0);if(basic)throw new Error(basic);
   if (!await api.matchExists(matchId)) throw new Error("This match no longer exists.");
   const current=await api.list(matchId);
-  const issue=validateScreenshotFiles(files,current.length);if(issue)throw new Error(issue);
+  if(replace&&(files.length!==1||!current.some(r=>r.id===replace.id&&r.sortOrder===replace.sortOrder)))
+    throw new Error("Screenshot changed. Refresh before replacing it.");
+  const issue=validateScreenshotFiles(files,current.length-(replace?1:0));if(issue)throw new Error(issue);
   const used=new Set(current.map(row=>row.sortOrder));
   for (let i=0;i<files.length;i++) {
     if (!canContinue()) throw new Error("Upload stopped because your session changed.");
     const id=crypto.randomUUID(),storagePath=screenshotPath(matchId,id,files[i].type);
-    const sortOrder=[1,2,3].find(slot=>!used.has(slot))!;
+    const sortOrder=replace?.sortOrder??[1,2,3].find(slot=>!used.has(slot))!;
     let row: MatchScreenshot;
     onProgress(i,files.length);
     await api.prepare(storagePath);
     try {
       await api.upload(storagePath,files[i]);
       if (!canContinue()) throw new Error("Upload stopped because your session changed.");
-      row=await api.insert({id,matchId,storagePath,sortOrder});
+      const next={id,matchId,storagePath,sortOrder};
+      row=replace?await api.replace(replace.id,next):await api.insert(next);
     } catch (error) {
       // A lost HTTP response may follow a committed insert. Never delete its image.
       let committed: MatchScreenshot|null=null;

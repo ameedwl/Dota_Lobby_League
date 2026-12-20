@@ -10,6 +10,7 @@ export function getSupabase(): SupabaseClient | null {
 export function backendError(error: {code?: string; message?: string}): string {
   if (error.code === "42501" || error.code === "PGRST301") return "Permission denied. Check your access or ask the Owner for this change.";
   if (error.code === "23503" && /hero/i.test(error.message??"")) return "Select a known hero. Update the hero catalog for new heroes.";
+  if (error.code === "23505" && /username|Steam ID/i.test(error.message??"")) return error.message!;
   if (error.code === "23505" && /match_bans/i.test(error.message??"")) return "A hero can only be banned once per match.";
   if ((error.code === "23503" || error.code === "23001")) return "This player is referenced by match or reward history and cannot be deleted.";
   if (error.code === "23505") return error.message?.includes("players_dota_account_id_key") ? "This Dota Account ID is already assigned to another player." : "This Dota match has already been imported, or the record already exists.";

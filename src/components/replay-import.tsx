@@ -7,6 +7,7 @@ import { useAuth } from "@/lib/auth";
 import { getSupabase } from "@/lib/supabase";
 import { existingDotaMatch } from "@/lib/opendota";
 import { heroName } from "@/lib/heroes";
+import {ScreenshotPicker} from "./match-screenshots";
 import { screenshotApi, uploadScreenshots, validateScreenshotFiles } from "@/lib/screenshots";
 import { clock } from "@/lib/replay-display";
 import { mapReplay, parseReplay, replayLimit, reviewReplay, type Mapping, type Replay } from "@/lib/replay";
@@ -172,8 +173,7 @@ function ReplayPreview({replay,busy,setBusy,enrichFirst}:{enrichFirst:boolean;re
           <div className="field"><label htmlFor="replay-notes">Match notes · visible to everyone</label>
             <textarea id="replay-notes" rows={3} maxLength={2000} value={notes} onChange={e=>setNotes(e.target.value)}/></div>
         </>}
-        <div className="field"><label htmlFor="replay-shots">Add screenshots · up to 3 total, 10 MB each</label>
-          <input id="replay-shots" type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={e=>{setShots(Array.from(e.target.files??[]));setError("");}}/></div>
+        <ScreenshotPicker id="replay-shots" files={shots} onFiles={files=>{setShots(files);setError("");}} disabled={busy||!!saved}/>
         {possibleMatches.map(x=><div key={x.id} className="alert">
           The same teams and winner were recorded on {new Date(x.playedAt).toLocaleString()} ({x.radiantScore??"—"}–{x.direScore??"—"}).
           {" "}<button type="button" className="filter" onClick={()=>choose(x)}>Enrich this match instead</button>

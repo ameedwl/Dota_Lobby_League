@@ -1,14 +1,15 @@
 // In-process Storage boundary fixture.
 module.exports=function screenshotTestClient({getRole,getMatches}) {
+ const permitted=()=>["admin","match_manager"].includes(getRole());
  const state={rows:[],objects:new Set(),pending:new Set(),reservations:new Set(),uploads:0,failUpload:false,failInsert:false,failRemove:false,hold:false,release:null};
  const denied=()=>({data:null,error:{code:"42501",message:"Administrator required"}});
  function from(table){
   let mode="select",value,filters=[];
   const run=async(single=false)=>{
    const matches=row=>filters.every(([key,val])=>row[key]===val);
-   if(mode!=="select"&&getRole()!=="admin")return denied();
+   if(mode!=="select"&&!permitted())return denied();
    if(table==="matches")return {data:single?getMatches().find(matches)??null:getMatches().filter(matches),error:null};
-   if(table==="screenshot_cleanup")return {data:getRole()==="admin"?[...state.pending].map(storage_path=>({storage_path})):[],error:null};
+   if(table==="screenshot_cleanup")return {data:permitted()?[...state.pending].map(storage_path=>({storage_path})):[],error:null};
    if(table!=="match_screenshots")throw new Error("Unexpected screenshot fixture table "+table);
    if(mode==="insert"){
     if(state.failInsert)return {data:null,error:{message:"Insert failed"}};
@@ -24,11 +25,18 @@ module.exports=function screenshotTestClient({getRole,getMatches}) {
  }
  const storage={from(){return {
   getPublicUrl:path=>({data:{publicUrl:"https://example.invalid/storage/"+path}}),
-  async upload(path){state.uploads++;if(state.hold)await new Promise(resolve=>state.release=resolve);if(getRole()!=="admin")return denied();if(state.failUpload)return {data:null,error:{message:"Upload failed"}};state.objects.add(path);return {data:{path},error:null};},
-  async remove(paths){if(getRole()!=="admin")return denied();if(state.failRemove)return {data:null,error:{message:"Storage offline"}};const removed=[];for(const path of paths){if(!state.rows.some(r=>r.storage_path===path)){state.objects.delete(path);removed.push({name:path});}}return {data:removed,error:null};}
+  async upload(path){state.uploads++;if(state.hold)await new Promise(resolve=>state.release=resolve);if(!permitted())return denied();if(state.failUpload)return {data:null,error:{message:"Upload failed"}};state.objects.add(path);return {data:{path},error:null};},
+  async remove(paths){if(!permitted())return denied();if(state.failRemove)return {data:null,error:{message:"Storage offline"}};const removed=[];for(const path of paths){if(!state.rows.some(r=>r.storage_path===path)){state.objects.delete(path);removed.push({name:path});}}return {data:removed,error:null};}
  };}};
- async function rpc(name,{p_path}){
-  if(getRole()!=="admin")return denied();
+ async function rpc(name,{p_path,p_new_id,p_old_id,p_match_id}){
+  if(!permitted())return denied();
+  if(name==="replace_match_screenshot"){
+    const row=state.rows.find(x=>x.id===p_old_id&&x.match_id===p_match_id);
+    if(!row||!state.reservations.has(p_path)||!state.objects.has(p_path))return denied();
+    state.pending.add(row.storage_path);state.reservations.delete(p_path);
+    row.id=p_new_id;row.storage_path=p_path;
+    return {data:row,error:null};
+  }
   if(name==="prepare_screenshot_upload"){state.reservations.add(p_path);return {data:null,error:null};}
   if(name==="discard_screenshot_upload"){if(state.rows.some(row=>row.storage_path===p_path))return {data:false,error:null};state.reservations.delete(p_path);state.pending.add(p_path);return {data:true,error:null};}
   if(name==="complete_screenshot_cleanup"){if(state.objects.has(p_path))return {data:false,error:null};state.pending.delete(p_path);return {data:true,error:null};}

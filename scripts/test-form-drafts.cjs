@@ -20,6 +20,13 @@ from(table){
  if(table==="match_activity")return {select(){return this;},eq(){return this;},order(){return this;},async range(){return {data:[],error:null};}};
  if(table==="players"){let player;return {insert(p){player=p;return this;},update(p){player=p;return this;},eq(){return this;},async select(){if(sessionRole!=="admin")return {data:[],error:{message:"Only admin"}};snapshot.players=snapshot.players.some(p=>p.id===player.id)?snapshot.players.map(p=>p.id===player.id?player:p):[...snapshot.players,player];return {data:[{id:player.id}],error:null};}};}if(table!=="profiles")return screenshotMock.from(table);return {select(){return this;},eq(){return this;},async maybeSingle(){return {data:{role:sessionRole},error:null};}}},
 async rpc(name,args){
+ if(name==="register_community_player"){
+   assert.ok(["admin","match_manager"].includes(sessionRole));
+   assert.equal(args.p_id,undefined);
+   const id=crypto.randomUUID();
+   snapshot.players.push({id,name:args.p_name,nickname:args.p_nickname,dotaAccountId:args.p_dota_account_id,avatarUrl:args.p_avatar});
+   return {data:id,error:null};
+ }
  if(name==="league_accounts")return {data:[{user_id:"admin",assigned_role:"admin",account:"Owner",registrations:0},
    {user_id:"friend",assigned_role:friendRole,account:"Friend",revoked_at:revoked?"2026-12-19":null,registrations:0}],error:null};
  if(name==="set_match_manager"){
@@ -27,7 +34,7 @@ async rpc(name,args){
    return {error:null};
  }
  if(name==="match_credits")return {data:{registered:"Match Manager",updated:"You",source:"Manual Entry",lastSource:"Match edit"},error:null};
- if(name==="prepare_screenshot_upload"||name==="discard_screenshot_upload"||name==="complete_screenshot_cleanup")return screenshotMock.rpc(name,args);if(name==="league_snapshot")return {data:structuredClone(snapshot),error:readFailure?{message:"offline"}:null};saved=args;return {error:saveFailure?{message:"save failed"}:null};}};
+ if(name==="replace_match_screenshot"||name==="prepare_screenshot_upload"||name==="discard_screenshot_upload"||name==="complete_screenshot_cleanup")return screenshotMock.rpc(name,args);if(name==="league_snapshot")return {data:structuredClone(snapshot),error:readFailure?{message:"offline"}:null};saved=args;return {error:saveFailure?{message:"save failed"}:null};}};
 const timers=new Map();let timerId=0;
 global.setInterval=(fn,ms)=>{timers.set(++timerId,{fn,ms});return timerId;};
 global.clearInterval=id=>timers.delete(id);
@@ -378,21 +385,63 @@ async function submit(){await settle(()=>document.querySelector("form").dispatch
  assert.ok(document.body.textContent.includes("Edit match"));assert.ok(!document.body.textContent.includes("Delete match"));
  assert.ok(document.body.textContent.includes("Registered by Match Manager"));
  await settle(()=>root.render(publicWrap(h(AdminPage))));
- for(const title of ["My Recent Activity","Manual Entry","OpenDota Import","Replay Import","Enrich Existing Match","Manage Matches"])
+ for(const title of ["My Activity","Add Player","Manual Entry","OpenDota Import","Replay Import","Enrich Existing Match","Manage Matches"])
    assert.ok(document.body.textContent.includes(title),title);
  assert.ok(!document.body.textContent.includes("User Management"));assert.equal(document.getElementById("league-name"),null);
  await settle(()=>root.render(publicWrap(h(EditPage))));
- for(const field of ["radiant0","dire2","winner"])assert.ok(document.getElementById(field).disabled);
- assert.ok(document.getElementById("played-at").readOnly);
+ for(const field of ["radiant0","dire2","winner"])assert.ok(!document.getElementById(field).disabled);
+ assert.ok(!document.body.textContent.includes("Request correction"));
+ await fill("winner","radiant");await fill("played-at","2026-11-05T10:30");
+ assert.ok(document.body.textContent.includes("Issued rolls stay in history"));
+ assert.ok(!document.getElementById("played-at").readOnly);
  assert.ok(!document.getElementById("mvp").disabled);
  await fill("duration","49");await poll();await focus();assert.equal(values().duration,"49");
  saveFailure=false;await submit();assert.equal(saved.p_match.durationMinutes,49);
+ assert.equal(saved.p_match.winner,"radiant");
+ await settle(()=>root.render(publicWrap(h(PlayersPage))));
+ assert.equal(document.querySelector(".player-management"),null);
+ await settle(()=>[...document.querySelectorAll("button")].find(b=>b.textContent.includes("Add player")).click());
+ await fill("player-name","Team member");await fill("player-nickname","p1");await submit();
+ assert.match(document.body.textContent,/username is already registered/);
+ await fill("player-nickname","Fresh");await fill("player-dota-account","113305");
+ await poll();await focus();assert.equal(values()["player-nickname"],"Fresh");
+ await submit();assert.equal(snapshot.players.find(p=>p.nickname==="FRESH").dotaAccountId,"113305");
+ assert.equal(document.querySelector(".player-management"),null);
+ await settle(()=>root.render(publicWrap(h(MatchForm,{key:"manager-shots"}))));
+ const dropShots=async(id)=>settle(()=>{
+   const event=new Event("drop",{bubbles:true,cancelable:true});
+   Object.defineProperty(event,"dataTransfer",{value:{files:[{name:"game.png",type:"image/png",size:20},{name:"draft.jpg",type:"image/jpeg",size:22}]}});
+   document.getElementById(id).parentElement.dispatchEvent(event);
+ });
+ await dropShots("manual-shots");await poll();await focus();
+ assert.match(document.body.textContent,/game.png/);await press("Remove file 2");
+ assert.ok(!document.body.textContent.includes("draft.jpg"));
+ for(let i=0;i<5;i++){await fill("radiant"+i,"p"+i);await fill("dire"+i,"p"+(i+5));}
+ await fill("winner","radiant");
+ const realRpc=client.rpc;
+ client.rpc=async(name,args)=>{
+   if(name==="save_match"&&args.p_create)snapshot.matches.push(args.p_match);
+   return realRpc(name,args);
+ };
+ screenshotMock.state.failUpload=true;
+ await submit();assert.match(document.body.textContent,/Match saved/);
+ assert.equal(document.querySelector("form"),null);
+ screenshotMock.state.failUpload=false;screenshotMock.state.uploads=0;
+ await settle(()=>root.render(publicWrap(h(MatchForm,{key:"manager-success"}))));
+ await dropShots("manual-shots");
+ for(let i=0;i<5;i++){await fill("radiant"+i,"p"+i);await fill("dire"+i,"p"+(i+5));}
+ await fill("winner","dire");await submit();
+ assert.equal(screenshotMock.state.rows.length,2);
+ assert.ok(screenshotMock.state.rows.every(row=>row.match_id===snapshot.matches.at(-1).id));
+ screenshotMock.state.rows=[];screenshotMock.state.objects.clear();screenshotMock.state.uploads=0;
+ snapshot.matches=snapshot.matches.filter(m=>m.id===screenshotMatchId);client.rpc=realRpc;await poll();
  await settle(()=>root.render(publicWrap(h(MatchForm,{method:"enrich"}))));
  await replayDrop("test.json",JSON.stringify(exportData));
  assert.ok(document.getElementById("replay-target"));
+ await dropShots("replay-shots");assert.ok(document.body.textContent.includes("draft.jpg"));
  assert.equal(document.querySelector(".replay-slot input[type=checkbox]"),null);
  await settle(()=>root.render(publicWrap(h(AdminPage))));
- sessionRole="viewer";await focus();assert.ok(!document.body.textContent.includes("My Recent Activity"));
+ sessionRole="viewer";await focus();assert.ok(!document.body.textContent.includes("My Activity"));
  assert.ok(document.body.textContent.includes("read-only access"));
  sessionRole="admin";await focus();await settle(()=>root.render(publicWrap(h(DetailPage))));
  console.log("PASS Manager dashboard, match controls, protected edits, drafts and revocation.");
@@ -416,6 +465,15 @@ async function submit(){await settle(()=>document.querySelector("form").dispatch
  await settle(()=>{const event=new Event("drop",{bubbles:true,cancelable:true});Object.defineProperty(event,"dataTransfer",{value:{files:[picture("image/jpeg"),picture("image/webp")]}});document.querySelector(".screenshot-dropzone").dispatchEvent(event);});
  assert.equal(document.querySelectorAll(".screenshot-card").length,3);assert.ok(screenshotSection().textContent.includes("3 / 3 screenshots"));
  await choose([picture()]);assert.ok(screenshotSection().textContent.includes("up to 3"));assert.equal(screenshotMock.state.uploads,3);
+ sessionRole="match_manager";await focus();
+ const original=screenshotMock.state.rows[0].id;
+ await settle(()=>{
+   const el=document.getElementById("replace-"+original);
+   Object.defineProperty(el,"files",{value:[picture("image/webp")]});
+   el.dispatchEvent(new Event("change",{bubbles:true}));
+ });
+ assert.ok(screenshotSection().textContent.includes("Screenshot replaced."));
+ assert.notEqual(screenshotMock.state.rows[0].id,original);assert.equal(screenshotMock.state.objects.size,3);
  let restoredScroll;window.scrollTo=(x,y)=>{restoredScroll=[x,y];};
  Object.defineProperty(window,"scrollY",{configurable:true,value:240});
  document.body.style.overflow="auto";document.documentElement.style.overflow="scroll";

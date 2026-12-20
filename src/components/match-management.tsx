@@ -25,7 +25,7 @@ const pageSize=20;
 function ActivityLog({accounts=[],actor=""}:{accounts?:Account[];actor?:string}) {
   const {isAdmin}=useAuth(), {matches,players}=useLeague();
   const [rows,setRows]=useState<Activity[]>([]),[page,setPage]=useState(0);
-  const [requests,setRequests]=useState(false),[refresh,setRefresh]=useState(0);
+  const [review,setReview]=useState(false),[refresh,setRefresh]=useState(0);
   const [status,setStatus]=useState("Loading activity…");
   useEffect(()=>{
     let live=true;
@@ -35,7 +35,7 @@ function ActivityLog({accounts=[],actor=""}:{accounts?:Account[];actor?:string})
       setStatus("Loading activity…");
       let query=client.from("match_activity").select("*").order("id",{ascending:false});
       if(actor)query=query.eq("actor_id",actor);
-      if(requests)query=query.eq("action","Correction requested");
+      if(review)query=query.eq("action","Reward review");
       const result=await query.range(page*pageSize,(page+1)*pageSize);
       if(!live)return;
       setRows(result.data??[]);
@@ -43,7 +43,7 @@ function ActivityLog({accounts=[],actor=""}:{accounts?:Account[];actor?:string})
     }
     void load();
     return ()=>{live=false;};
-  },[actor,page,requests,refresh]);
+  },[actor,page,review,refresh]);
 
   const accountName=(id:string)=>accounts.find(a=>a.user_id===id)?.account??id;
   const label=(s:string)=>players.find(p=>p.id===s)?.nickname??accountName(s);
@@ -57,11 +57,11 @@ function ActivityLog({accounts=[],actor=""}:{accounts?:Account[];actor?:string})
     return label(String(value));
   }
   return <section className="panel management">
-    <div className="section-row"><h2>{isAdmin?"Administration log":"My Recent Activity"}</h2>
+    <div className="section-row"><h2>{isAdmin?"Administration log":"My Activity"}</h2>
       <button className="filter" onClick={()=>{setPage(0);setRefresh(n=>n+1);}}>Refresh</button></div>
     {actor && <p className="eyebrow">{accountName(actor)}</p>}
-    {isAdmin && <label className="hero-toggle"><input type="checkbox" checked={requests}
-      onChange={e=>{setPage(0);setRequests(e.target.checked);}}/> Correction requests only</label>}
+    {isAdmin && <label className="hero-toggle"><input type="checkbox" checked={review}
+      onChange={e=>{setPage(0);setReview(e.target.checked);}}/> Reward reviews only</label>}
     {status && <p className="muted" role="status">{status}</p>}
     {!status && rows.slice(0,pageSize).map(row=>{
       const match=matches.find(m=>m.id===row.match_id);
@@ -73,8 +73,8 @@ function ActivityLog({accounts=[],actor=""}:{accounts?:Account[];actor?:string})
         </summary>
         {fields.map(field=><p key={field}><b>{field}</b> · {detail(row.changes[field])}</p>)}
         {row.match_id && <p className="muted">Match · {row.match_id}</p>}
-        {match && <Link className="button secondary" href={"/matches/"+match.id+(isAdmin&&row.action==="Correction requested"?"/edit":"")}>
-          {isAdmin&&row.action==="Correction requested"?"Review match":"View match"}</Link>}
+        {match && <Link className="button secondary" href={"/matches/"+match.id}>
+          View match</Link>}
       </details>;
     })}
     {(page>0||rows.length>pageSize) && <div className="filters">
@@ -97,6 +97,7 @@ export function ManagerDashboard(){
       <section className="panel"><h2>Match history</h2>
         <p className="muted">Attach replay statistics, assign awards or manage screenshots.</p>
         <div className="filters"><Link className="button" href="/matches">Manage Matches</Link>
+          <Link className="button secondary" href="/players?add=1">Add Player</Link>
           <Link className="button secondary" href="/add-match?method=enrich">Enrich Existing Match</Link></div>
       </section>
     </div>
@@ -159,29 +160,6 @@ export function UserManagement(){
     </section>
     <ActivityLog key={actor+version} accounts={accounts} actor={actor}/>
   </>;
-}
-
-export function CorrectionRequest({id}:{id:string}){
-  const [field,setField]=useState("Winner"),[status,setStatus]=useState(""),[busy,setBusy]=useState(false);
-  const {isManager,error}=useAuth();
-  async function request(){
-    const client=getSupabase();
-    if(!client||busy||!isManager||error)return;
-    setBusy(true);
-    try{
-      const result=await client.rpc("request_match_correction",{p_match_id:id,p_field:field});
-      setStatus(result.error?"Could not request review. Check your access.":"Request recorded in the Owner’s log. The match is unchanged.");
-    }finally{setBusy(false);}
-  }
-  return <details className="panel management">
-    <summary>Need to correct the result, roster, date or Dota ID? Request Owner review</summary>
-    <div className="filters"><select className="filter" aria-label="Correction category" value={field}
-      onChange={e=>{setField(e.target.value);setStatus("");}}>
-      {["Winner","Participants or teams","Played date","Dota match ID"].map(item=><option key={item}>{item}</option>)}
-    </select>
-    <button className="button secondary" disabled={busy||!!error} onClick={()=>void request()}>Request correction</button></div>
-    {status && <p role="status">{status}</p>}
-  </details>;
 }
 
 export function MatchCredits({match,revision}:{match:LobbyMatch;revision:number}){

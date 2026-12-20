@@ -53,7 +53,7 @@ export function Portrait({player}: {player:Player}) {
   const [failed,setFailed] = useState("");
   const url = player.avatarUrl;
   return <span className="ld-face" aria-hidden="true">
-    {url && url !== failed && /^(https?:\/\/|\/(?!\/))/i.test(url) ?
+    {url && url !== failed && /^(data:image\/jpeg;base64,|https?:\/\/|\/(?!\/))/i.test(url) ?
       // eslint-disable-next-line @next/next/no-img-element -- user avatars can use arbitrary external hosts
       <img src={url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(url)}/> :
       Array.from(player.nickname).slice(0,2).join("").toUpperCase()}

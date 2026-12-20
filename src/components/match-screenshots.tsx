@@ -44,6 +44,38 @@ function ScreenshotPreview({rows,index,url,onIndex,onClose}:{rows:MatchScreensho
  </dialog>;
 }
 
+// The match must commit before Storage can reserve any of its screenshot paths.
+export function ScreenshotPicker({id,files,onFiles,disabled}:{
+  id:string;files:File[];onFiles:(files:File[])=>void;disabled:boolean;
+}){
+  const input=useRef<HTMLInputElement>(null);
+  const [error,setError]=useState(""),[dragging,setDragging]=useState(false);
+  function add(next:File[]){
+    if(disabled||!next.length)return;
+    const issue=validateScreenshotFiles(next,files.length);
+    setError(issue??"");
+    if(!issue)onFiles([...files,...next]);
+  }
+  return <div className="field">
+    <label htmlFor={id}>Match screenshots (optional)</label>
+    <div className={"screenshot-dropzone"+(dragging?" dragging":"")}
+      onDragOver={e=>{e.preventDefault();if(!disabled)setDragging(true);}}
+      onDragLeave={()=>setDragging(false)}
+      onDrop={e=>{e.preventDefault();setDragging(false);add(Array.from(e.dataTransfer.files));}}>
+      <input id={id} type="file" ref={input} multiple accept={SCREENSHOT_TYPES.join(",")} disabled={disabled}
+        onChange={e=>{add(Array.from(e.target.files??[]));e.target.value="";}}/>
+      <button type="button" className="screenshot-browse" disabled={disabled} onClick={()=>input.current?.click()}>
+        <strong>Drop screenshots or browse</strong><span>JPEG, PNG or WebP · 10 MB each · up to 3 per match</span>
+      </button>
+      {files.map((file,i)=><div className="filters" key={i}>
+        <span style={{overflowWrap:"anywhere"}}>{file.name}</span>
+        <button type="button" className="filter" disabled={disabled} onClick={()=>{onFiles(files.filter((_,j)=>j!==i));setError("");}}>Remove file {i+1}</button>
+      </div>)}
+      {error&&<p className="alert" role="alert">{error}</p>}
+    </div>
+  </div>;
+}
+
 export function MatchScreenshots({matchId,onChange}:{matchId:string;onChange?:()=>void}) {
  const {canManageMatches,ready,error:authError}=useAuth(),client=getSupabase();
  const api=useMemo(()=>client?screenshotApi(client):null,[client]);
@@ -67,17 +99,18 @@ export function MatchScreenshots({matchId,onChange}:{matchId:string;onChange?:()
   window.addEventListener("focus",focus);
   return()=>{live.current=false;clearInterval(timer);window.removeEventListener("focus",focus);};
  },[refresh]);
- async function upload(files:File[]) {
+ async function upload(files:File[],replace?:MatchScreenshot) {
   if(!api||!canManage.current||working.current)return;
-  const issue=validateScreenshotFiles(files,rows.length);if(issue){setError(issue);return;}
+  const issue=validateScreenshotFiles(files,rows.length-(replace?1:0));if(issue){setError(issue);return;}
   working.current=true;request.current++;setBusy(true);setError("");setStatus("Uploading...");
   let completed=0;
   try {
    await uploadScreenshots(api,matchId,files,row=>{
     onChange?.();
-    if(live.current)setRows(previous=>[...previous.filter(p=>p.id!==row.id),row].sort((a,b)=>a.sortOrder-b.sortOrder));
-   },(count,total)=>{completed=count;if(live.current)setStatus(`Uploading... ${count} / ${total} complete`);},()=>live.current&&canManage.current);
-   if(live.current)setStatus("Upload complete");
+    if(live.current)setRows(previous=>[...previous.filter(p=>p.id!==row.id&&p.id!==replace?.id),row].sort((a,b)=>a.sortOrder-b.sortOrder));
+   },(count,total)=>{completed=count;if(live.current)setStatus(`Uploading... ${count} / ${total} complete`);},()=>live.current&&canManage.current,replace);
+   if(replace&&client)void cleanupScreenshotFiles(client).catch(()=>{/* Retry on the next refresh. */});
+   if(live.current){setConfirmId(null);setStatus(replace?"Screenshot replaced.":"Upload complete");}
   }catch(e){if(live.current){setStatus(`Upload failed${completed?` after ${completed} completed`:""}`);setError(e instanceof Error?e.message:"Upload failed. Please try again.");}}
   finally{working.current=false;if(live.current){setBusy(false);if(input.current)input.current.value="";}}
  }
@@ -104,7 +137,13 @@ export function MatchScreenshots({matchId,onChange}:{matchId:string;onChange?:()
   {!loaded?<p className="muted" role="status">Loading screenshots...</p>:!rows.length&&!error?<p className="muted">No screenshots attached yet.</p>:null}
   <div className="screenshot-gallery">{rows.map((row,i)=><figure key={row.id} className="screenshot-card">
    <button type="button" className="screenshot-thumbnail" aria-label={`Open screenshot ${i+1}`} onClick={()=>setSelected(row.id)}><ScreenshotImage url={api!.publicUrl(row.storagePath)} alt={`Match screenshot ${i+1}`}/></button>
-   <figcaption><span>Screenshot {i+1}</span>{canManageMatches&&<button type="button" className="filter" disabled={busy||!allowed} onClick={()=>setConfirmId(row.id)}>Remove screenshot {i+1}</button>}</figcaption>
+   <figcaption><span>Screenshot {i+1}</span>{canManageMatches&&<>
+     <input id={"replace-"+row.id} type="file" hidden accept={SCREENSHOT_TYPES.join(",")} disabled={busy||!allowed}
+       onChange={e=>{const file=e.target.files?.[0];e.target.value="";if(file)void upload([file],row);}}/>
+     <button type="button" className="filter" aria-label={"Replace screenshot "+(i+1)} disabled={busy||!allowed}
+       onClick={()=>document.getElementById("replace-"+row.id)?.click()}>Replace</button>
+     <button type="button" className="filter" disabled={busy||!allowed} onClick={()=>setConfirmId(row.id)}>Remove screenshot {i+1}</button>
+   </>}</figcaption>
    {canManageMatches&&confirmId===row.id&&<div className="alert" role="alertdialog" aria-label={`Remove screenshot ${i+1}?`}><p>Remove this screenshot? This cannot be undone.</p><div className="filters"><button type="button" className="button" disabled={busy||!allowed} onClick={()=>void remove(row)}>Confirm removal</button><button type="button" className="button secondary" disabled={busy} onClick={()=>setConfirmId(null)}>Cancel removal</button></div></div>}
   </figure>)}</div>
   {selectedIndex>=0&&api&&<ScreenshotPreview rows={rows} index={selectedIndex} url={api.publicUrl} onIndex={i=>setSelected(rows[i].id)} onClose={()=>setSelected(null)}/>}

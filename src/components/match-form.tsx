@@ -2,8 +2,9 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useAuth } from "@/lib/auth";
-import {CorrectionRequest} from "./match-management";
+import {getSupabase} from "@/lib/supabase";
+import {screenshotApi,uploadScreenshots} from "@/lib/screenshots";
+import {ScreenshotPicker} from "./match-screenshots";
 import { useLeague } from "@/lib/store";
 import { LobbyMatch, MatchBan, Team } from "@/lib/types";
 import { validateMatch } from "@/lib/stats";
@@ -23,8 +24,9 @@ export function MatchForm({ match: initialMatch,method }: { match?: LobbyMatch;m
   // Keep the edit version with the draft so concurrent edits still fail safely.
   const [match] = useState(initialMatch);
   const store = useLeague(), router = useRouter();
-  const {isAdmin,isManager}=useAuth();
-  const protectedEdit=!!match && isManager;
+  const [shots,setShots]=useState<File[]>([]);
+  const [uploadStatus,setUploadStatus]=useState("");
+  const [savedId,setSavedId]=useState("");
   const [openDotaId,setOpenDotaId]=useState("");
   const [mode,setMode] = useState(method==="replay"||method==="enrich"?"Replay Import":method==="opendota"?"OpenDota Import":"Manual Entry"), [replayBusy,setReplayBusy] = useState(false);
   const [positions,setPositions] = useState<Record<string,Mapping["position"]>>(() =>
@@ -61,7 +63,7 @@ export function MatchForm({ match: initialMatch,method }: { match?: LobbyMatch;m
     setRunnerUpMvp(id => ids.has(id) ? id : "");
   }, [store.players, store.hasSnapshot]);
   function clearDraft() {
-    setOpenDotaId("");setPositions({});setNotes("");setRecordHeroes(false); setHeroSlots({radiant:Array(5).fill(undefined),dire:Array(5).fill(undefined)}); setBans([]);
+    setShots([]);setOpenDotaId("");setPositions({});setNotes("");setRecordHeroes(false); setHeroSlots({radiant:Array(5).fill(undefined),dire:Array(5).fill(undefined)}); setBans([]);
     setRadiant(Array<string>(5).fill("")); setDire(Array<string>(5).fill(""));
     setWinner(""); setMvp(""); setRunnerUpMvp(""); setRs(""); setDs(""); setDuration("");
     setDotaId(""); setDate(""); setImportedDate(undefined); setImportKey(key => key + 1); setError("");
@@ -118,9 +120,28 @@ export function MatchForm({ match: initialMatch,method }: { match?: LobbyMatch;m
     if (result) {
       submitting.current = false; setSaving(false); return fail(result);
     }
+    // Never offer another match submission after a successful save, even on
+    // partial upload failure. Retry remaining images from the saved gallery.
+    if(shots.length){
+      try{
+        const client=getSupabase();
+        if(!client)throw new Error("Sign in to finish uploading.");
+        await uploadScreenshots(screenshotApi(client),id,shots,()=>{},(n,total)=>setUploadStatus("Uploading "+n+" / "+total));
+      }catch(e){
+        setSavedId(id);
+        setUploadStatus(e instanceof Error?e.message:"Upload interrupted.");
+        return;
+      }
+    }
     if (!match?.replayImported) clearDraft();
     router.push("/matches/" + id);
   }
+  if(savedId)return <section className="panel" role="alert">
+    <h2>Match saved</h2><p>Some screenshots could not be attached. {uploadStatus}</p>
+    <Link className="button" href={"/matches/"+savedId}>Open match to finish uploading</Link>
+  </section>;
+  const reviewRewards=match&&(winner!==match.winner||date!==localDate(match.playedAt)||
+    match.participants.some(p=>!(p.team==="radiant"?radiant:dire).includes(p.playerId)));
   return <>
     {!match && <div className="filters" aria-label="Match entry method">
       {["Manual Entry","OpenDota Import","Replay Import"].map(method=><button key={method} type="button"
@@ -143,16 +164,15 @@ export function MatchForm({ match: initialMatch,method }: { match?: LobbyMatch;m
       setOpenDotaId(data.dotaMatchId);setImportedDate(data.playedAt); setDotaId(data.dotaMatchId); setMvp(""); setRunnerUpMvp(""); setError("");
     }}/>}
     </div>
-    {protectedEdit && <CorrectionRequest id={match.id}/>}
     <form onSubmit={submit} noValidate>
-    {store.players.length < 10 && <div className="alert">Add at least ten players before recording a match. {isAdmin?<Link href="/players">Manage players</Link>:"Ask the Owner to add players."}</div>}
+    {store.players.length < 10 && <div className="alert">Add at least ten players before recording a match. <Link href="/players?add=1">Add player</Link></div>}
     <section className="panel" style={{marginBottom:18}}><label className="hero-toggle"><input id="record-heroes" type="checkbox" checked={recordHeroes} onChange={e=>setRecordHeroes(e.target.checked)}/> Record Heroes</label><p className="muted">Optional. When enabled, select ten different heroes. Turning this off removes played heroes from the saved match; bans remain separate.</p></section>
     <div className="grid two-col">{(["radiant", "dire"] as const).map(team =>
       <section key={team} className={"panel team-panel " + (team === "dire" ? "dire-panel" : "")}>
         <div className="inline-player"><Shield color={team === "radiant" ? "#65a18d" : "#c95255"}/><div><div className="eyebrow">{team}</div><h2 style={{margin:0}}>Select five · {(team === "radiant" ? radiant : dire).filter(Boolean).length}/5</h2></div></div>
         <div className="select-list" style={{marginTop:20}}>{(team === "radiant" ? radiant : dire).map((v, i) =>
           <div className="field" key={i}><label htmlFor={team + i}>{team} slot {i + 1}</label>
-            <select disabled={protectedEdit||match?.replayImported} id={team + i} value={v} onChange={e => setSlot(team, i, e.target.value)}>
+            <select disabled={match?.replayImported} id={team + i} value={v} onChange={e => setSlot(team, i, e.target.value)}>
               <option value="">Choose player…</option>{store.players.map(p =>
                 <option key={p.id} value={p.id} disabled={selected.includes(p.id) && v !== p.id}>{p.nickname} · {p.name}</option>)}
             </select>
@@ -162,20 +182,23 @@ export function MatchForm({ match: initialMatch,method }: { match?: LobbyMatch;m
       </section>)}</div>
     <section className="panel" style={{marginTop:18}}><h2>Draft / Bans (optional)</h2><div className="grid two-col">{(["radiant","dire"] as const).map(team=><div key={team}><h3 className="eyebrow">{team} bans</h3>{bans.map((ban,i)=>ban.team===team&&<div key={i} className="ban-row"><HeroSelector id={"ban-"+i} label={team+" ban "+(i+1)} value={ban.heroId||undefined} onChange={value=>setBans(previous=>previous.map((b,n)=>n===i?{...b,heroId:value??0}:b))}/><button type="button" className="filter" aria-label={"Remove ban "+(i+1)} onClick={()=>setBans(previous=>previous.filter((_,n)=>n!==i))}>Remove</button></div>)}<button type="button" className="button secondary" onClick={()=>setBans(previous=>[...previous,{team,heroId:0}])}>Add {team} ban</button></div>)}</div></section>
     <section className="panel" style={{marginTop:18}}><h2>Battle details</h2><div className="grid two-col">
-      <div className="field"><label htmlFor="winner">Winner *</label><select disabled={protectedEdit} id="winner" value={winner} onChange={e => changeWinner(e.target.value as Team | "")}><option value="">Choose the winner…</option><option value="radiant">Radiant</option><option value="dire">Dire</option></select></div>
+      <div className="field"><label htmlFor="winner">Winner *</label><select id="winner" value={winner} onChange={e => changeWinner(e.target.value as Team | "")}><option value="">Choose the winner…</option><option value="radiant">Radiant</option><option value="dire">Dire</option></select></div>
       <div className="field"><label htmlFor="mvp">MVP (optional)</label><select id="mvp" disabled={!winner} value={mvp} onChange={e => setMvp(e.target.value)}><option value="">No MVP selected</option>{mvp && !winningIds.includes(mvp) && <option value={mvp} disabled>Previous MVP · choose a winning player or clear</option>}{store.players.filter(p => winningIds.includes(p.id)).map(p => <option key={p.id} value={p.id}>{p.nickname} · {p.name}</option>)}</select></div>
       <div className="field"><label htmlFor="runner-up-mvp">Runner-up MVP (optional)</label><select id="runner-up-mvp" disabled={!winner} value={runnerUpMvp} onChange={e => setRunnerUpMvp(e.target.value)}><option value="">No Runner-up MVP selected</option>{store.players.filter(p => losingIds.includes(p.id)).map(p => <option key={p.id} value={p.id}>{p.nickname} · {p.name}</option>)}</select><small className="muted">{winner ? "MVP recognizes the winner; Runner-up MVP recognizes the losing team." : "Choose the winner to select awards."}</small></div>
       <div className="field"><label htmlFor="radiant-score">Radiant score (optional)</label><input id="radiant-score" type="number" min="0" step="1" value={rs} onChange={e => setRs(e.target.value)}/></div>
       <div className="field"><label htmlFor="dire-score">Dire score (optional)</label><input id="dire-score" type="number" min="0" step="1" value={ds} onChange={e => setDs(e.target.value)}/></div>
       <div className="field"><label htmlFor="duration">Duration in minutes (optional)</label><input id="duration" type="number" min="0.01" step="any" value={duration} onChange={e => setDuration(e.target.value)}/></div>
-      <div className="field"><label htmlFor="dota-id">Dota Match ID (optional)</label><input readOnly={match?.replayImported||(protectedEdit&&!!match?.dotaMatchId)} id="dota-id" inputMode="numeric" value={dotaId} onChange={e => setDotaId(e.target.value)}/></div>
-      <div className="field"><label htmlFor="played-at">Played date/time (optional, local time)</label><input readOnly={protectedEdit} id="played-at" name="playedAt" type="datetime-local" value={date} onChange={e => setDate(e.target.value)}/><small className="muted">{match ? "Leave blank to keep the original date." : "Leave blank to use the time you save this match."}</small></div>
+      <div className="field"><label htmlFor="dota-id">Dota Match ID (optional)</label><input readOnly={match?.replayImported} id="dota-id" inputMode="numeric" value={dotaId} onChange={e => setDotaId(e.target.value)}/></div>
+      <div className="field"><label htmlFor="played-at">Played date/time (optional, local time)</label><input id="played-at" name="playedAt" type="datetime-local" value={date} onChange={e => setDate(e.target.value)}/><small className="muted">{match ? "Leave blank to keep the original date." : "Leave blank to use the time you save this match."}</small></div>
     </div>
     <div className="field"><label htmlFor="edit-notes">Match notes · visible to everyone</label>
       <textarea id="edit-notes" value={notes} rows={3} maxLength={2000} onChange={e=>setNotes(e.target.value)}/></div>
+    {!match && <ScreenshotPicker id="manual-shots" files={shots} onFiles={setShots} disabled={saving}/>}
+    {uploadStatus&&<p role="status">{uploadStatus}</p>}
+    {reviewRewards&&<p className="alert">Saving recalculates results and streaks immediately. Issued rolls stay in history. The Owner can review affected rewards in the activity log.</p>}
     {match?.replayImported && <p className="muted">Player identities, teams and Dota ID are linked to replay statistics.</p>}
     {error && <div ref={errorRef} tabIndex={-1} role="alert" className="alert">{error}</div>}
-    <div className="filters"><button className="button" disabled={saving || store.players.length < 10}>{saving ? "Saving…" : match ? "Save changes" : "Save Match"}</button>{!protectedEdit && !match?.replayImported && <button type="button" className="button secondary" disabled={saving} onClick={clearDraft}>Clear form</button>}<Link className="button secondary" href={match ? "/matches/" + match.id : "/matches"}>Cancel</Link></div>
+    <div className="filters"><button className="button" disabled={saving || store.players.length < 10}>{saving ? "Saving…" : match ? "Save changes" : "Save Match"}</button>{!match?.replayImported && <button type="button" className="button secondary" disabled={saving} onClick={clearDraft}>Clear form</button>}<Link className="button secondary" href={match ? "/matches/" + match.id : "/matches"}>Cancel</Link></div>
     <p className="muted" style={{fontSize:12}}>Statistics are recalculated from match history after every change.</p>
     </section>
   </form></div></>;

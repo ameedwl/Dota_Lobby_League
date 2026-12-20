@@ -88,7 +88,7 @@ Until these setup steps are complete, the app intentionally shows a setup messag
 - All league INSERT/UPDATE/DELETE policies check the profile whose ID equals auth.uid(). User metadata and client-provided roles cannot grant access.
 - Role checks query the database on each write, so revocation takes effect even with an existing JWT.
 - All privileged helper functions have a fixed empty search_path and qualified object names. The role lookup lives in a non-exposed private schema.
-- After the Match Manager migration, save_match and import_replay use SECURITY DEFINER with explicit role and correction checks. The app cannot write match rows directly except for Owner deletion. Creating or editing a match and all ten participation rows is one transaction.
+- After the [Match Manager upgrade](MATCH-MANAGERS.md), save_match and import_replay use SECURITY DEFINER with role and replay integrity checks. Managers can correct matches directly, create new players and manage screenshots. The app cannot write match rows directly except for Owner deletion. Creating or editing a match and all ten participation rows is one transaction.
 - Deferred database constraints enforce exactly five players per team and participant-only MVPs at commit. They also apply to direct database/API writes, not just the app.
 - Unique participation prevents duplicates across teams. Foreign keys protect referenced players. Match deletion cascades to its dependent records. Activity history survives deletion.
 - Timestamps and immutable UUIDs determine match order and rank ties. No win/loss/streak counters are stored.

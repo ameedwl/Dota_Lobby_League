@@ -9,7 +9,7 @@ export function AnthemCreatorBadge({playerId,compact=false}: {playerId:string;co
   if (!isTributeAnthemCreator(playerId)) return null;
   return <span className="anthem-creator-badge"><span aria-hidden="true">♪</span> {compact ? "Anthem Creator" : "Match Anthem Creator"}</span>;
 }
-export function Avatar({player,large=false}:{player:Player;large?:boolean}){return <span className={`avatar ${large?"lg":""}`}>{player.nickname.slice(0,2)}</span>}
+export function Avatar({player,large=false}:{player:Player;large?:boolean}){return <span className={`avatar ${large?"lg":""}`} style={player.avatarUrl?.startsWith("data:image/jpeg;base64,")?{backgroundImage:"url("+player.avatarUrl+")",backgroundSize:"cover",color:"transparent"}:undefined}>{player.nickname.slice(0,2)}</span>}
 export function PageHeader({eyebrow,title,description,action}:{eyebrow:string;title:string;description:string;action?:React.ReactNode}){return <div className="page-head"><div className="eyebrow">{eyebrow}</div><div className="section-row" style={{margin:"8px 0"}}><h1>{title}</h1>{action}</div><p>{description}</p></div>}
 export function StatCard({label,value}:{label:string;value:React.ReactNode}){return <div className="stat-card"><span>{label}</span><strong>{value}</strong></div>}
 export function FormDots({form}:{form:("W"|"L")[]}){return <div className="form" aria-label={`Recent form: ${form.join(", ") || "No matches"}`}>{form.map((x,i)=><i title={x==="W"?"Win":"Loss"} className={x==="W"?"win":"loss"} key={i}>{x}</i>)}</div>}

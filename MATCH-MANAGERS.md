@@ -2,12 +2,21 @@
 
 The friend uses a separate Supabase Auth email and password. Keep your Owner password, Supabase project access, database credentials, Vercel access, API keys and GitHub account private. There is no manager key, Steam login or bot.
 
-## Activate on an existing league
+## Upgrade an existing league
 
-1. In the intended Supabase project, open **SQL Editor**. Check the current Owner with `select id, role from public.profiles where role='admin';`. Confirm it returns your Auth user ID. The unique single-admin index and that account stay in place.
-2. Verify the existing migrations through `202612190001_replay_import.sql` are installed, including Living Universes. If using SQL Editor manually, check your records and the table and function definitions. Do not replay applied migrations. Test on staging first.
-3. Run the complete [202612190002_match_managers.sql](supabase/migrations/202612190002_match_managers.sql) once in SQL Editor as the database owner. It is a single transaction. No seed, reset, account promotion or history backfill is needed.
-4. Run the Owner query again and check the same ID. Publish the matching application code when ready. Leave the role unassigned until both pieces are installed.
+Use a staging project first. This upgrade changes what an existing manager can do as soon as the SQL transaction commits. Coordinate the application release with that change. The branch configuration disables Git-triggered Vercel builds for `feature/manager-direct-edits` only.
+
+1. Open **Supabase → SQL Editor** for the intended project. Check the project and run `select id, role from public.profiles where role='admin';`. Confirm there is exactly one row and it has your Owner UID.
+2. Verify migrations through `202612190002_match_managers.sql` have been applied. If you ran SQL manually, check your migration records and confirm `public.match_activity` and `public.set_match_manager(uuid,boolean)` exist. Stop if a prerequisite is missing.
+3. For a league on that version, run the complete [202612200001_manager_direct_edits.sql](supabase/migrations/202612200001_manager_direct_edits.sql) once as the database owner, including `begin` and `commit`. Leave previous migrations, seed scripts and Owner setup alone.
+4. Repeat the Owner query and compare the UID. Check the new functions and retired approval endpoint with the query below. Expect two function names and `false`. Test the matching app on staging before releasing to production. Existing manager accounts keep their current roles.
+
+```sql
+select
+  to_regprocedure('public.register_community_player(text,text,text,bigint,text)') as add_player,
+  to_regprocedure('public.replace_match_screenshot(uuid,uuid,uuid,text)') as replace_image,
+  has_function_privilege('authenticated','public.request_match_correction(uuid,text)','EXECUTE') as can_request;
+```
 
 ## Give your friend access
 
@@ -23,54 +32,55 @@ To withdraw access, choose **Admin → User Management → Revoke access** and c
 
 | Action | Owner | Match Manager | Visitor or revoked |
 |---|---|---|---|
-| Browse matches, screenshots, profiles, stats, standings, public rewards and events | Yes | Yes | Yes |
-| Open the management dashboard | Full | Match tools | No |
-| Add and publish a valid manual, OpenDota or replay match | Yes | Yes | No |
-| Map accounts to existing players for one match | Yes | Yes | No |
-| Permanently link or change player IDs | Yes | No | No |
-| Edit scores, duration, notes, picks, bans, positions, MVP and Runner-up MVP | Yes | Yes | No |
-| Add a missing match ID or enrich in place with replay JSON | Yes | Yes | No |
-| Change a published winner, roster, team assignment, date or existing Dota ID | Yes, subject to replay integrity | Request review only | No |
-| Attach or remove screenshots | Yes | Yes | No |
-| Delete published matches | Yes | No | No |
-| Create, edit or remove community profiles | Yes | No | No |
-| Manage profile art, Living Universes and appearance | Yes | No | No |
-| Grant, roll, cancel, configure, reset or reroll rewards and use birthday credits | Yes | No | No |
-| Change league settings or administer existing event features | Owner only | No | No |
-| List accounts and grant, revoke or restore managers | Yes | No | No |
-| View registration and last editor on match details | Account labels | Role labels or self | No |
-| View match activity | All | Own only | No |
-| Edit or delete activity, promote an Owner or reset the database through the site | No | No | No |
+| Read the public league, profiles, match details, screenshots and statistics | Yes | Yes | Yes |
+| Open the dashboard | Full | Match tools | No |
+| Register matches manually or with OpenDota or replay JSON | Yes | Yes | No |
+| Correct a winner, date, score, duration, notes, picks, bans, positions or either MVP directly | Yes | Yes | No |
+| Correct players, teams or match ID on a game without attached replay statistics | Yes | Yes | No |
+| Map players for a match and enrich an existing match from a replay | Yes | Yes | No |
+| Upload, replace or remove match screenshots | Yes | Yes | No |
+| Create a player with a username, display name, optional IDs and picture | Yes | Yes | No |
+| Edit existing player identities, account links, pictures, titles or Living Universes | Yes | No | No |
+| Delete players or matches | Yes | No | No |
+| Administer rewards, credits, rerolls, events, settings or artwork | Yes | No | No |
+| List accounts or grant, revoke and restore manager access | Yes | No | No |
+| Read activity | All | Own only | No |
+| Rewrite activity or promote an Owner through the app | No | No | No |
 
-Existing game rules still apply. A replay-backed roster, teams and Dota ID remain attached to the statistics for both roles. Owner edits cannot detach them through the ordinary edit form. Code-configured events continue to use their existing setup.
+## Match dashboard
 
-## How to work with a match
+- **Add Player** opens the existing roster form. A new player needs a display name and username. Check any Steam and Dota account IDs before saving. Only the Owner can correct existing profiles, including ones the manager created. Case and whitespace variants of usernames and repeated Steam or Dota IDs are rejected. Existing duplicate aliases are left intact. If an ID already appears in private replay mappings, have the Owner verify the earlier player. TC.Cenky's account stays reserved.
+- **Add Match** offers manual entry, **OpenDota Import** and **Replay Import**. Verify the ten players, team assignments, winner and MVPs before saving. OpenDota requires a fetchable match ID. Replay Import accepts parser JSON v1 up to 256 KB. Permanent links to existing profiles require the Owner.
+- **Enrich Existing Match** attaches replay statistics to the selected record. Check dates and player mappings and confirm. Enrichment preserves the existing result, awards, notes, screenshots and registration. Both roles must keep replay-backed players, teams and match ID attached to their statistics. Stop and investigate mismatched replay identities before importing.
+- **Manage Matches** opens history. Select **Edit match** to save corrections directly. For games with no match ID, check history manually for duplicates. Conflicting edits require a reload.
+- Drag and drop or browse for up to three JPEG, PNG or WebP screenshots per match, up to 10 MB each. Uploads follow the match save. If an upload fails, open the saved match and add the remaining files there. Replace an image in its existing slot even with a full gallery. Removal requires confirmation.
+- **My Activity** shows the manager's own changes. The Owner can expand entries in **Administration log** and filter by user or **Reward reviews only**. Older correction requests remain in history.
 
-- **Manual Entry** and **OpenDota Import** use the same validated form. For OpenDota, fetch the ID, confirm ten existing players, apply the preview, check the result and save. Adding a new community member requires the Owner.
-- **Replay Import** accepts the existing parser's JSON v1 up to 256 KB. Map each player, confirm positions and awards and save. The Owner can choose permanent links. Managers cannot submit permanent links even over RPC. Keep raw replay files on the parser computer.
-- **Enrich Existing Match** starts Replay Import in enrichment mode. Match a saved game by Dota ID or select a historical record missing its ID. Review both dates and all mappings, then confirm. The original victory, roster, awards, notes and screenshots are retained.
-- **Manage Matches** opens match history. Open a match for screenshots or **Edit match** for changes. For a protected correction, expand **Request Owner review**, choose the field and press **Request correction**. The Owner selects **Correction requests only** in the administration log, opens the entry and clicks **Review match**. The Owner verifies and saves any correction separately. Requests flag a category and match. They do not send notifications, include proposed values or apply edits automatically.
+## Corrections and rewards
 
-## Audit and enforcement
+The league refreshes after saves. Standings, streaks, player and hero performance, awards and evolving profiles use the corrected history. A correction updates one match in place. Automatic milestone issuance runs on registration. Edits and enrichment preserve the reward ledger, including used rolls.
 
-- The existing `admin` value means Owner. Only `match_manager` is new. The account RPC validates the Owner, locks the target profile and only toggles between viewer and manager. Auth metadata cannot grant roles. The OpenDota route verifies the caller with Supabase Auth and rechecks the matching profile.
-- Match saves use checked, fixed-search-path database functions. Direct app writes to the match, roster and ban tables are disabled except Owner match deletion. Existing deferred roster, hero and award validation, revision checks, the shared transaction lock, unique Dota ID constraint and automatic reward trigger remain active. Leading zeros are ignored for duplicate detection. Public snapshots exclude staff attribution and activity.
-- The private attribution table stores original registration, source, latest editor and last operation. Historical registrations stay unknown, including after a later edit. Managers see role labels for other editors. Only the Owner can list account emails. Registered counts use successful creation events since installation, including subsequently deleted games.
-- **Administration log** and **My Recent Activity** read the same RLS-protected table. Expand a row to see details. Use **Review activity** to filter by account. The database records the authenticated UID, role, timestamp, operation, applicable internal and external IDs and selected changes in the same transaction. A match edit groups position, award, team, winner and other differences with before and after values. Replay imports also record a replay event. Screenshot attachment, removal, deletion, correction requests and access changes are recorded. Deleted matches retain their log. Notes are flagged as changed. The audit does not copy private replay data, credentials or note bodies. Reward administration retains its existing separate audit.
-- Screenshot uploads need a matching reservation for the manager, a real match and an allowed path. The Storage policy blocks overwrites and deletion of attached files. Removal goes through metadata and the durable cleanup queue. Profile art retains its Owner-only policies.
-- The OpenDota label records the applied form workflow. It is not proof of independent match verification. As before, manual games without a Dota ID cannot be deduplicated reliably by identity. Check history before adding those games. The server cannot establish that a manually reported result is truthful.
+Changing a winner, lineup or date can affect later milestones. These corrections show a warning and create a **Reward review** entry. The Owner should compare affected players' streaks and issued rolls before using existing reward controls to resolve any missing or obsolete entitlement. The flag identifies potential impact. It does not automatically cancel or backfill a reward.
 
-## Local verification
+## Security and audit
 
-Use an isolated Supabase test project with disposable matches. Keep production credentials out of the test environment.
+- Database functions check the current Auth UID and role. The sole Owner keeps the `admin` role. The OpenDota backend checks Supabase Auth and profile access. Raw match, participant and ban writes remain restricted. Revision checks, serialization, replay checks and deferred team and award constraints still apply.
+- The create-only player RPC generates a fresh UUID. Client images up to 5 MB are cropped to a 160 × 160 JPEG thumbnail. The database checks the inline image format, frame and size. Managers have no new Storage access to profile art or other assets.
+- Screenshot writes use the existing bucket, reservations and path constraints. Replacement verifies a new reserved object, swaps the reference in one transaction and queues the old file for cleanup. Stale replacements leave the current reference intact.
+- Activity records include the authenticated user ID, role, time, action and relevant IDs. Match changes include old and new values. Notes are marked changed without copying their contents. The log omits image bytes and raw replays. RLS limits manager reads to their own history. App users cannot edit or erase audit events.
 
-1. Apply the migrations in filename order to that test project. For a new test league only, create the test Owner via Auth Users and run the initial Owner setup from the README with that test UID. Use a separate Auth user for the friend. Create at least ten test players through the Owner UI.
-2. In a separate local checkout, set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in `.env.local` to the **test** project URL and public key. Start `npm run dev` and use [localhost](http://localhost:3000).
-3. Open two independent browser profiles. Sign in as Owner in one and the friend in the other. Confirm read-only access before the grant. Grant access as above and verify the dashboard, all three entry paths, notes, positions, awards, screenshots, enrichment, correction requests and attribution. Leave a draft open through a polling cycle and focus change.
-4. Keep the manager session open. Revoke it from the Owner window. Check the next save, import and upload fail. Restore it and refocus. Try the same Dota ID from both sessions together and verify one record. Check the Owner's log and the manager's filtered log. Delete a disposable match as Owner and confirm the deletion remains in the log. Check signed-out public pages and denial of direct management URLs.
-5. Stop the local dev server before building in the same directory so development and production output do not overlap.
+## Test the manager account on staging
 
-```powershell
+1. Point a local checkout at the staging project using its public client settings in `.env.local`. Run `npm ci` and `npm run dev`. Use separate browser profiles for Owner and manager and a private window for public access. Use disposable players and matches.
+2. Confirm the visitor can browse but cannot manage the league. Grant the test account Match Manager as described above. Verify the dashboard shows all three entry methods, match history, Add Player and My Activity.
+3. Register a player with a photo and unused Dota ID. Try a duplicate username and duplicate ID. Verify the manager cannot edit or delete the player. Confirm only the Owner can change that profile.
+4. Register a manual match with two dropped screenshots. Edit the winner, date, teams, one player, scores, positions and awards. Confirm the changes appear without approval. Check standings and the activity entries. Add a third screenshot, replace one, open fullscreen and remove one.
+5. Test a public OpenDota match and a different replay JSON. Enrich a compatible existing match twice and verify one victory, retained statistics, unchanged rolls and locked replay identities. Check the Owner's reward review filter after a result change.
+6. Keep the manager signed in and revoke access from the Owner window. Check the next save, upload and import fail. Refocus and confirm read-only access. Restore the role and check My Activity excludes Owner activity. Confirm the Owner can delete a disposable match and its audit history remains.
+
+## Automated checks
+
+```sh
 npm run typecheck
 npm run lint
 npm test
@@ -79,50 +89,8 @@ npm run test:forms
 npm run test:rewards
 npm run test:birthday
 npm run test:tribute
+npm run test:portable
 npm run build
 ```
 
-The database suite runs in disposable PGlite with mocked Supabase Auth and Storage schemas. It exercises SQL grants, RLS, triggers and RPCs. Competing saves are scheduled together on a serialized connection. Hosted Auth, real Storage HTTP operations, Vercel and independent PostgreSQL sessions require a staging check.
-
-## Results from this implementation
-
-| Check | Local result |
-|---|---|
-| TypeScript and ESLint | Passed |
-| Vitest and portable runner | All 102 tests passed in each runner |
-| Database | 198 checks passed, including the manager permissions, same-identity revocation, protected corrections, attribution, Storage policies, reward milestones and repeat enrichment |
-| Form integration | 16 groups passed, including both dashboards, access changes, drafts, screenshots and replay previews |
-| Additional UI suites | Rewards, birthday and tribute passed |
-| Next.js production build | Passed in an isolated copy with all 83 source files checked against the working tree. The shared build directory had mixed development output and failed prerendering. Google Fonts was unreachable on the clean build, so the test used the project's cached Inter and Rajdhani font files. All 12 static pages generated. |
-
-The run did not change production data, create Auth accounts, push commits or deploy the app.
-
-## Files changed for this feature
-
-| Area | Paths |
-|---|---|
-| Database | `supabase/migrations/202612190002_match_managers.sql` |
-| Auth, API, writes | `src/lib/auth.tsx`, `src/lib/opendota-server.ts`, `src/lib/store.tsx`, `src/lib/supabase.ts`, `src/lib/screenshots.ts` |
-| Pages | `src/app/page.tsx`, `src/app/login/page.tsx`, `src/app/admin/page.tsx`, `src/app/add-match/page.tsx`, `src/app/matches/page.tsx`, `src/app/matches/[id]/page.tsx`, `src/app/matches/[id]/edit/page.tsx`, `src/app/globals.css` |
-| Components | `src/components/admin-gate.tsx`, `src/components/nav.tsx`, `src/components/match-management.tsx`, `src/components/match-form.tsx`, `src/components/match-screenshots.tsx`, `src/components/opendota-import.tsx`, `src/components/replay-import.tsx` |
-| Tests | `scripts/test-database.mjs`, `scripts/test-managers-database.mjs`, `scripts/test-form-drafts.cjs`, `src/lib/opendota.test.ts` |
-| Documentation | `README.md`, `MATCH-MANAGERS.md` |
-
-## Publish when ready
-
-The starting working tree already included uncommitted replay, dossier and Living Universes work. This feature depends on those files, including the parser schema. Review them before publishing together. The commands below assume you want those dependencies in the same branch. Skip unrelated files. Do not stage secrets, local replay exports, raw demos, build directories or logs.
-
-```powershell
-git status --short
-git switch -c feature/match-managers
-git add -- README.md MATCH-MANAGERS.md package.json package-lock.json src scripts supabase/migrations public/dossier
-git add -- tools/dota-replay-parser/match.schema.json tools/dota-replay-parser/fixtures/ranked-scoreboard.json
-git diff --cached --stat
-git diff --cached --check
-git diff --cached
-git commit -m "Add owner-controlled match managers and audited match publishing"
-git push -u origin feature/match-managers
-```
-
-Review the branch and staging deployment before merging. If Vercel builds automatically on push, check which Supabase project the preview uses. Apply only missing migrations in order to the intended project before using the new features. Do not run the initial Owner setup on the existing league.
-
+The database suite runs real SQL in disposable PGlite with simulated Auth and Storage schemas. The form suite uses browser and service fixtures. Hosted Auth, real Storage transfers, the live OpenDota service, mobile devices and concurrent connections require staging verification.

@@ -1,0 +1,11 @@
+.next/
+.next-build/
+Dota_2_3D_Event/
+Preview-World-Events.cmd
+docs/world-events/
+scripts/test-worlds.mjs
+scripts/test-world-browser.cjs
+scripts/local-worlds.cjs
+supabase/seed.sql
+.env.local
+.env.*.local

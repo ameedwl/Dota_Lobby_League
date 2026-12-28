@@ -11,6 +11,7 @@ function Admin(){
  const [name,setName]=useState(settings.name),[season,setSeason]=useState(settings.season),[message,setMessage]=useState(""),[busy,setBusy]=useState(false);
  async function save(e:FormEvent){e.preventDefault();if(busy)return;setBusy(true);const issue=await updateSettings({name:name.trim(),season:season.trim()});setMessage(issue??"League settings saved.");setBusy(false);}
  return <><PageHeader eyebrow="Admin session" title="League Management" description="Manage players, match history and basic league settings."/>
+ <div className="filters"><Link className="button" href="/admin/events">World Events</Link><Link className="button secondary" href="/admin/events#identities">Discord identities</Link></div>
  <div className="grid two-col"><section className="panel"><h2>Players · {players.length}</h2><p className="muted">Add competitors or manage existing profiles. Historical participation is protected.</p><Link className="button secondary" href="/players">Manage players</Link></section>
  <section className="panel"><h2>Matches · {matches.length}</h2><p className="muted">Record battles, edit results or delete a match after confirmation.</p><div className="filters"><Link className="button" href="/add-match">Add Match</Link><Link className="button secondary" href="/matches">Manage matches</Link></div></section></div>
  <form className="panel" onSubmit={save} style={{marginTop:20}}><h2>League settings</h2><div className="grid two-col">

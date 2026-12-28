@@ -11,6 +11,8 @@ import { validateMatch } from "@/lib/stats";
 import { OpenDotaImport } from "./opendota-import";
 import { existingDotaMatch } from "@/lib/opendota";
 import { HeroSelector } from "./hero-ui";
+import {EventPicker} from "./worlds/matches";
+import type {EventMatch} from "@/lib/worlds";
 import { ReplayImport } from "./replay-import";
 import { PositionSelect } from "./replay-scoreboard";
 import type { Mapping } from "@/lib/replay";
@@ -20,9 +22,12 @@ function localDate(value: string) {
   const d = new Date(value);
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
-export function MatchForm({ match: initialMatch,method }: { match?: LobbyMatch;method?:string }) {
+export function MatchForm({ match: initialMatch,method,eventId }: { eventId?:string;match?: LobbyMatch;method?:string }) {
   // Keep the edit version with the draft so concurrent edits still fail safely.
   const [match] = useState(initialMatch);
+  const [lineup,setLineup]=useState<string[]|null>(null);
+  const eventPositions=()=>Object.fromEntries((lineup??[]).map((id,i)=>[id,(i%5+1) as Mapping["position"]]));
+  const [event,setEvent]=useState<EventMatch|undefined>(eventId?{event:eventId,swapped:false}:undefined);
   const store = useLeague(), router = useRouter();
   const [shots,setShots]=useState<File[]>([]);
   const [uploadStatus,setUploadStatus]=useState("");
@@ -95,7 +100,7 @@ export function MatchForm({ match: initialMatch,method }: { match?: LobbyMatch;m
     const submittedDate = String(new FormData(e.currentTarget).get("playedAt") ?? "");
     if (!winner) return fail("Choose Radiant or Dire as the winner.");
     if (submittedDate && !Number.isFinite(new Date(submittedDate).getTime())) return fail("Enter a valid played date and time.");
-    if (existingDotaMatch(store.matches, dotaId, match?.id)) return fail("This Dota match has already been imported.");
+    if (existingDotaMatch(store.allMatches, dotaId, match?.id)) return fail("This Dota match has already been imported.");
     if (recordHeroes && [...heroSlots.radiant, ...heroSlots.dire].some(id => id === undefined)) return fail("Record all ten participant heroes, or turn off Record Heroes.");
     const id = match?.id ?? crypto.randomUUID();
     const data: LobbyMatch = {
@@ -116,7 +121,7 @@ export function MatchForm({ match: initialMatch,method }: { match?: LobbyMatch;m
     const issue = validateMatch(data, store.players);
     if (issue) return fail(issue);
     submitting.current = true; setSaving(true);
-    const result = await (match ? store.updateMatch(data) : store.addMatch(data,!!openDotaId && openDotaId===data.dotaMatchId));
+    const result = await (match ? store.updateMatch(data) : store.addMatch(data,!!openDotaId && openDotaId===data.dotaMatchId,event));
     if (result) {
       submitting.current = false; setSaving(false); return fail(result);
     }
@@ -143,18 +148,23 @@ export function MatchForm({ match: initialMatch,method }: { match?: LobbyMatch;m
   const reviewRewards=match&&(winner!==match.winner||date!==localDate(match.playedAt)||
     match.participants.some(p=>!(p.team==="radiant"?radiant:dire).includes(p.playerId)));
   return <>
+    {!match&&<EventPicker onRoster={setLineup} value={event} onChange={setEvent} apply={ids=>{
+      if(selected.length&&!window.confirm("Replace selected players and reset hero picks and awards?"))return;
+      setRadiant(ids.slice(0,5));setDire(ids.slice(5));setPositions(Object.fromEntries(ids.map((id,i)=>[id,(i%5+1) as Mapping["position"]])));
+      setMvp("");setRunnerUpMvp("");setHeroSlots({radiant:Array(5).fill(undefined),dire:Array(5).fill(undefined)});
+    }}/>}
     {!match && <div className="filters" aria-label="Match entry method">
       {["Manual Entry","OpenDota Import","Replay Import"].map(method=><button key={method} type="button"
         className={"filter"+(mode===method?" active":"")} aria-pressed={mode===method}
         disabled={saving || replayBusy} onClick={()=>setMode(method)}>{method}</button>)}
     </div>}
     {!match && <div hidden={mode!=="Replay Import"}>
-      <ReplayImport enrichFirst={method==="enrich"} onCancel={()=>setMode("Manual Entry")} onBusy={setReplayBusy}/>
+      <ReplayImport event={event} roles={eventPositions()} enrichFirst={method==="enrich"} onCancel={()=>setMode("Manual Entry")} onBusy={setReplayBusy}/>
     </div>}
     <div hidden={mode==="Replay Import"}>
     <div hidden={mode!=="OpenDota Import"}>
     {!match && <OpenDotaImport key={importKey} disabled={saving} onApply={(data, ids) => {
-      setMode("Manual Entry");setPositions({});
+      setMode("Manual Entry");setPositions(eventPositions());
       setRecordHeroes(data.participants.some(p => p.heroId != null));
       setHeroSlots({radiant:data.participants.slice(0,5).map(p=>p.heroId),dire:data.participants.slice(5).map(p=>p.heroId)});
       setBans(data.bans ?? []);

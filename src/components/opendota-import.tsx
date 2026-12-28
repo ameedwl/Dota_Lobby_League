@@ -14,7 +14,7 @@ export function OpenDotaImport({ onApply, disabled: saving }: { onApply: (match:
   const [preview, setPreview] = useState<ImportedMatch | null>(null), [ids, setIds] = useState<string[]>([]);
   const disabled = saving || !!authError;
   const request = useRef<AbortController | null>(null), active = useRef(false);
-  const duplicate = existingDotaMatch(store.matches, preview?.dotaMatchId ?? id);
+  const duplicate = existingDotaMatch(store.allMatches, preview?.dotaMatchId ?? id);
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
     if (store.hasSnapshot) setIds(previous => previous.map(value => store.players.some(p => p.id === value) ? value : ""));
@@ -25,7 +25,7 @@ export function OpenDotaImport({ onApply, disabled: saving }: { onApply: (match:
     setError("");
     let normalized: string;
     try { normalized = normalizeMatchId(id); } catch (e) { setError((e as Error).message); return; }
-    if (existingDotaMatch(store.matches, normalized)) { setError("This Dota match has already been imported."); return; }
+    if (existingDotaMatch(store.allMatches, normalized)) { setError("This Dota match has already been imported."); return; }
     active.current = true; setBusy(true);
     const controller = new AbortController(); request.current = controller;
     const timeout = setTimeout(() => controller.abort(), 35000);
@@ -43,7 +43,7 @@ export function OpenDotaImport({ onApply, disabled: saving }: { onApply: (match:
   }
   function apply() {
     if (!preview || busy || disabled) return;
-    if (existingDotaMatch(store.matches, preview.dotaMatchId)) return setError("This Dota match has already been imported.");
+    if (existingDotaMatch(store.allMatches, preview.dotaMatchId)) return setError("This Dota match has already been imported.");
     if (ids.length !== 10 || ids.some(value => !store.players.some(p => p.id === value)) || new Set(ids).size !== 10)
       return setError("Assign ten different existing players before using this match data.");
     onApply(preview, ids); setPreview(null); setId(""); setError("");

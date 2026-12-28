@@ -39,6 +39,7 @@ const league = { players: [], matches: [], rerollCredits: [] };
 Module._load = function (id, parent, main) {
   if (id === "next/navigation") return { usePathname: () => route, useParams: () => ({ id: route.split("/")[2] }), useRouter: () => ({ push: value => { route = value; } }) };
   if (id === "next/link") return { __esModule: true, default: ({ children, ...props }) => h("a", props, children) };
+  if (id === "@/lib/supabase") return { getSupabase: () => null };
   if (id === "@/lib/store") return { useLeague: () => league };
   if (id === "@/lib/auth") return { useAuth: () => ({ isAdmin: false }) };
   if (id === "@/lib/wraith-controller") return { startWraith: () => { activeWraiths++; return () => activeWraiths--; } };

@@ -34,7 +34,10 @@ async rpc(name,args){
    return {error:null};
  }
  if(name==="match_credits")return {data:{registered:"Match Manager",updated:"You",source:"Manual Entry",lastSource:"Match edit"},error:null};
- if(name==="replace_match_screenshot"||name==="prepare_screenshot_upload"||name==="discard_screenshot_upload"||name==="complete_screenshot_cleanup")return screenshotMock.rpc(name,args);if(name==="league_snapshot")return {data:structuredClone(snapshot),error:readFailure?{message:"offline"}:null};saved=args;return {error:saveFailure?{message:"save failed"}:null};}};
+ if(name==="replace_match_screenshot"||name==="prepare_screenshot_upload"||name==="discard_screenshot_upload"||name==="complete_screenshot_cleanup")return screenshotMock.rpc(name,args);
+ if(name==="world_read")return {data:{events:[]},error:null};
+ if(name==="league_snapshot")return {data:structuredClone(snapshot),error:readFailure?{message:"offline"}:null};
+ saved=args;return {error:saveFailure?{message:"save failed"}:null};}};
 const timers=new Map();let timerId=0;
 global.setInterval=(fn,ms)=>{timers.set(++timerId,{fn,ms});return timerId;};
 global.clearInterval=id=>timers.delete(id);
@@ -42,7 +45,7 @@ Module._load=function(id,parent,isMain){
  if(id==="next/navigation")return {useRouter:()=>({push:p=>pushed=p}),usePathname:()=>"/matches/new",useParams:()=>({id:routeId})};
  if(id==="next/link")return {__esModule:true,default:({children,...props})=>React.createElement("a",props,children)};
  if(id==="./supabase"||id==="@/lib/supabase")return {getSupabase:()=>client,backendError:e=>e.message};
- if(id==="./backend")return {decodeSnapshot:s=>s,encodeMatch:m=>m,encodePlayer:p=>p};
+ if(id==="./backend")return {decodeSnapshot:s=>({...s,allMatches:s.matches}),encodeMatch:m=>m,encodePlayer:p=>p};
  if(id.startsWith("@/"))id=path.join(rootPath,id.slice(2));
  return originalLoad.call(this,id,parent,isMain);
 };

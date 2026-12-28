@@ -8,7 +8,7 @@ type DbPlayer={id:string;name:string;nickname:string;steam_id:string|null;dota_a
 type DbParticipant={player_id:string;team:Team;hero_id:number|null;kills:number|null;deaths:number|null;assists:number|null;
  details?:MatchPlayer["details"];confirmed_position?:MatchPlayer["confirmedPosition"]};
 type DbMatch={id:string;notes?:string|null;replay_imported?:boolean;played_at:string;winner_team:Team;radiant_score:number|null;dire_score:number|null;duration_minutes:number|null;mvp_player_id:string|null;runner_up_mvp_player_id?:string|null;dota_match_id:string|null;updated_at:string;bans?:{team:Team;hero_id:number}[];participants:DbParticipant[]};
-export type Snapshot={rerollCredits:RerollCredit[];players:Player[];matches:LobbyMatch[];settings:LeagueSettings;rewards:Reward[];rewardCatalog:RewardDefinition[];rewardsReady:boolean;rewardBaseline:RewardBaseline|null;rewardStreaks:RewardStreak[];rewardsV2Ready:boolean};
+export type Snapshot={allMatches:LobbyMatch[];rerollCredits:RerollCredit[];players:Player[];matches:LobbyMatch[];settings:LeagueSettings;rewards:Reward[];rewardCatalog:RewardDefinition[];rewardsReady:boolean;rewardBaseline:RewardBaseline|null;rewardStreaks:RewardStreak[];rewardsV2Ready:boolean};
 export function decodeSnapshot(raw:unknown):Snapshot{
  const value=raw as {reroll_credits?:RerollCredit[];players:DbPlayer[];matches:DbMatch[];settings:LeagueSettings|null;rewards?:Reward[];reward_catalog?:RewardDefinition[];reward_system_settings?:RewardBaseline;reward_streaks?:RewardStreak[]};
  if(!value||!Array.isArray(value.players)||!Array.isArray(value.matches))throw new Error("The league response is incomplete.");
@@ -19,7 +19,8 @@ export function decodeSnapshot(raw:unknown):Snapshot{
   participants:m.participants.map(p=>({playerId:p.player_id,team:p.team,heroId:p.hero_id??undefined,kills:p.kills??undefined,deaths:p.deaths??undefined,assists:p.assists??undefined,
    ...(p.details && {details:p.details}), ...(p.confirmed_position && {confirmedPosition:p.confirmed_position})}))}));
  const issue=validateLeague({players,matches}, {allowHistoricalMvp:true});if(issue)throw new Error("Invalid league response: "+issue);
- return {rerollCredits:value.reroll_credits??[],rewardBaseline:value.reward_system_settings??null,rewardStreaks:value.reward_streaks??[],rewardsV2Ready:!!value.reward_system_settings&&Array.isArray(value.reward_streaks),players,matches:sortMatches(matches),rewards:value.rewards??[],rewardCatalog:value.reward_catalog??[],rewardsReady:Array.isArray(value.rewards)&&Array.isArray(value.reward_catalog),settings:value.settings??{name:"Lobby Legends",season:"Season I"}};
+ const excluded=new Set((raw as {exhibitions?:string[]}).exhibitions??[]);
+ return {allMatches:sortMatches(matches),rerollCredits:value.reroll_credits??[],rewardBaseline:value.reward_system_settings??null,rewardStreaks:value.reward_streaks??[],rewardsV2Ready:!!value.reward_system_settings&&Array.isArray(value.reward_streaks),players,matches:sortMatches(matches.filter(m=>!excluded.has(m.id))),rewards:value.rewards??[],rewardCatalog:value.reward_catalog??[],rewardsReady:Array.isArray(value.rewards)&&Array.isArray(value.reward_catalog),settings:value.settings??{name:"Lobby Legends",season:"Season I"}};
 }
 export function encodePlayer(p:Player){return {id:p.id,name:p.name,nickname:p.nickname,steam_id:p.steamId??null,dota_account_id:p.dotaAccountId??null,avatar_url:p.avatarUrl??null};}
 export function encodeMatch(m:LobbyMatch){return {

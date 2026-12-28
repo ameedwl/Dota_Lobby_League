@@ -16,7 +16,7 @@ export function AuthProvider({children}:{children:React.ReactNode}) {
     // Verify identity with Auth; never trust a client-supplied role or user metadata.
     const {data,error:authError}=await client!.auth.getUser();
     if(!live||request!==version)return;
-    if(authError)throw authError;
+    if(authError&&authError.name!=="AuthSessionMissingError")throw authError;
     if(!data.user){verifiedUserId=null;setUser(null);setRole("viewer");setError("");setReady(true);return;}
     if(verifiedUserId&&verifiedUserId!==data.user.id){setUser(null);setRole("viewer");verifiedUserId=null;}
     const result=await client!.from("profiles").select("role").eq("id",data.user.id).maybeSingle();

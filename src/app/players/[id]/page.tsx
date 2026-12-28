@@ -1,5 +1,6 @@
 "use client";
 
+import {EventHistory} from "@/components/worlds/history";
 import { useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
@@ -92,6 +93,7 @@ function Dossier({id}: {id:string}) {
           {section === "Match History" && <MatchHistory games={games}/>}
         </div>
       </div>
+      <EventHistory id={id}/>
     </article>
   </>;
 }

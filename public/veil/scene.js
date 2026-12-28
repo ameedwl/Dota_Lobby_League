@@ -22,7 +22,6 @@ export function mount(host,report){
   if(!state||JSON.stringify(state)!==JSON.stringify(next))dirty=true
   state=next
   if(next.reduced&&clip)play('')
-  if(next.sound!==audio.enabled)audio.toggle(next.sound).catch(()=>report('sound',false))
   for(const k of ['bed','level','effects'])if(audio[k]!==next[k])audio.volume(next[k],k)
   if(!world)return
   if(was!==state.phase){
@@ -51,7 +50,6 @@ export function mount(host,report){
  on(window,'resize',()=>{dirty=true;if(innerWidth<800)auto='Low'})
  on(document,'visibilitychange',()=>{
   prior=performance.now()
-  if(audio.enabled)audio.ctx[document.hidden?'suspend':'resume']().catch(()=>{})
  })
  function loop(now){
   if(dead||!world)return
@@ -107,10 +105,14 @@ export function mount(host,report){
   frame=requestAnimationFrame(loop)
  }).catch(still)
  return {update,skip:()=>play(''),replay:()=>play(state.phase>=7?'victory':state.phase===3?'full':'intro'),
-  sound:value=>{audio.toggle(value).then(()=>{if(value&&clip&&fx>=0)audio.cue(fx)}).catch(()=>report('sound',false))},
+  sound(ctx,enabled){
+   audio.play(ctx,enabled)
+   dirty=true
+   if(enabled&&clip&&fx>=0)audio.cue(fx)
+  },
   dispose(){
    dead=true;cancelAnimationFrame(frame);controller.abort()
-   clearTimeout(audio.sleep);audio.ctx?.close().catch(()=>{})
+   audio.enabled=false
    world=null
   }}
 }

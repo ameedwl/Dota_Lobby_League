@@ -10,7 +10,9 @@ import {calculatePlayerStats} from "@/lib/stats"
 import {joining,localTime,preferences,roles,scenePhase,status,type World,type WorldData} from "@/lib/worlds"
 import {Portrait} from "@/components/dossier/insignia"
 
-type Scene={update:(state:object)=>void;dispose:()=>void;skip:()=>void;replay:()=>void;sound:(enabled:boolean)=>void}
+import {bindSound,primeSound,type Playback} from "./sound"
+
+type Scene={update:(state:object)=>void;dispose:()=>void;skip:()=>void;replay:()=>void;sound:(ctx:AudioContext,enabled:boolean)=>void}
 const chapters=["The Veil","The Gathering","The Series","Legacy"]
 export function Experience({id}:{id:string}){
  const source=useWorlds(id)
@@ -21,7 +23,7 @@ export function Experience({id}:{id:string}){
 function Realm({event:e,data,act,busy,notice}:{event:World;data:WorldData;act:Action;busy:boolean;notice:string}){
  const {players,matches}=useLeague(),auth=useAuth()
  const host=useRef<HTMLDivElement>(null),scene=useRef<Scene|null>(null)
- const [chapter,setChapter]=useState(0),[clip,setClip]=useState(""),[sound,setSound]=useState(false),[quality,setQuality]=useState("Auto")
+ const [chapter,setChapter]=useState(0),[clip,setClip]=useState(""),[playback,setPlayback]=useState<Playback>("starting"),[quality,setQuality]=useState("Auto")
  const [reduced,setReduced]=useState(()=>matchMedia("(prefers-reduced-motion: reduce)").matches)
  const [level,master]=useState(.52),[bed,ambient]=useState(.7),[effects,fx]=useState(.85)
  const [now,setNow]=useState(Date.now),[fallback,still]=useState(true),[message,setMessage]=useState("")
@@ -38,10 +40,13 @@ function Realm({event:e,data,act,busy,notice}:{event:World;data:WorldData;act:Ac
  const left=Math.max(0,Math.floor((Date.parse(e.starts)-now)/1000))
  const clock=[Math.floor(left/86400),Math.floor(left/3600)%24,Math.floor(left/60)%60,left%60]
  const classic=e.theme!=="veil"
- const snapshot={phase,chapter,reduced,level,bed,effects,quality,sound,confirmed:e.confirmed,count:e.count}
+ const sound=playback==="playing"
+ const audio=useRef<ReturnType<typeof bindSound>|null>(null)
+ const soundIcon=<>{sound?<Volume2 size={18}/>:<VolumeX size={18}/>}{playback==="blocked"&&<span className="we-enable">Enable Sound</span>}</>
+ const snapshot={phase,chapter,reduced,level,bed,effects,quality,confirmed:e.confirmed,count:e.count}
  const latest=useRef(snapshot)
  function toggle(){
-  scene.current?.sound(!sound);setSound(!sound)
+  audio.current?.toggle()
  }
  useEffect(()=>{
   const timer=setInterval(()=>setNow(Date.now()),1000)
@@ -51,6 +56,14 @@ function Realm({event:e,data,act,busy,notice}:{event:World;data:WorldData;act:Ac
  useEffect(()=>{
   if(classic)return
   let live=true
+  // Keep the very first tap usable even while the scene module is loading.
+  const prime=()=>primeSound(e.id)
+  window.addEventListener("pointerup",prime)
+  window.addEventListener("keydown",prime)
+  function stopPriming(){
+   window.removeEventListener("pointerup",prime)
+   window.removeEventListener("keydown",prime)
+  }
   const src="/veil/scene.js"
   import(/* webpackIgnore: true */src).then(mod=>{
    if(!live||!host.current)return
@@ -58,21 +71,22 @@ function Realm({event:e,data,act,busy,notice}:{event:World;data:WorldData;act:Ac
     if(!live)return
     if(key==="clip")setClip(String(value))
     if(key==="fallback")still(Boolean(value))
-    if(key==="sound")setSound(Boolean(value))
    })
+   stopPriming()
    scene.current=renderer;renderer.update(latest.current)
-  }).catch(()=>{if(live)still(true)})
-  return()=>{live=false;scene.current?.dispose();scene.current=null}
- },[classic])
+   audio.current=bindSound(e.id,renderer.sound,setPlayback)
+  }).catch(()=>{stopPriming();if(live)still(true)})
+  return()=>{live=false;stopPriming();audio.current?.dispose();audio.current=null;scene.current?.dispose();scene.current=null}
+ },[classic,e.id])
  useEffect(()=>{
   function keys(ev:KeyboardEvent){
    if((ev.target as Element)?.matches("input,select,textarea")||ev.repeat)return
    if(ev.key==="Escape"){scene.current?.skip();open("");select(-1)}
-   if(ev.key.toLowerCase()==="m"&&!classic&&scene.current){scene.current.sound(!sound);setSound(!sound)}
+   if(ev.key.toLowerCase()==="m"&&!classic&&scene.current)toggle()
   }
   window.addEventListener("keydown",keys)
   return()=>window.removeEventListener("keydown",keys)
- },[sound,classic])
+ },[classic])
  useEffect(()=>{choose(undefined);ask("")},[data.me])
  async function change(action:string){
   if(await act(action,e.id,pos)){choose(undefined);open("");setChapter(1)}
@@ -94,13 +108,13 @@ function Realm({event:e,data,act,busy,notice}:{event:World;data:WorldData;act:Ac
  return <div ref={host} className={"we-realm "+(classic?"we-classic ":"")+(chapter||panel?"we-dim ":"")+(clip?"we-cinema":"")} data-phase={phase}>
  {!classic&&<canvas aria-hidden="true" hidden={fallback}/>}<div className="we-shade"/>
  {clip?<><button className="we-skip" onClick={()=>scene.current?.skip()}>Skip cinematic</button>
- <button className="we-skip we-mix" onClick={toggle} aria-label={sound?"Mute sound":"Enable sound"}>{sound?<Volume2 size={18}/>:<VolumeX size={18}/>}</button>
+ <button className="we-skip we-mix" data-veil-sound="" disabled={playback==="starting"} onClick={toggle} aria-label={sound?"Mute sound":"Enable sound"}>{soundIcon}</button>
  <div className="we-reveal">{clip==="full"?(e.confirmed?"Teams confirmed":"Ten have answered"):clip==="victory"?e.winner+" victory":""}
  {clip==="victory"&&<small>{winners.map(id=>player(id)?.nickname).filter(Boolean).join("  ✦  ")}</small>}</div></>:<>
  <div className="we-top"><Link href="/events" aria-label="Back to events"><ArrowLeft size={18}/> <span>Lobby Legends</span></Link>
  <div><button title="Copy event link for Discord" aria-label="Copy event link" onClick={copy}><Copy size={18}/></button>
  {!classic&&<><button title="Replay cinematic" aria-label="Replay cinematic" onClick={()=>scene.current?.replay()} disabled={fallback||reduced}><RotateCcw size={17}/></button>
- <button title="Sound (M)" aria-label={sound?"Mute sound":"Enable sound"} aria-pressed={sound} onClick={toggle}>{sound?<Volume2 size={19}/>:<VolumeX size={19}/>}</button></>}
+ <button title="Sound (M)" aria-label={sound?"Mute sound":"Enable sound"} aria-pressed={sound} data-veil-sound="" disabled={playback==="starting"} onClick={toggle}>{soundIcon}</button></>}
  <button aria-label="Event settings" onClick={()=>open(panel==="settings"?"":"settings")}><SlidersHorizontal size={18}/></button></div></div>
  {!chapter&&!panel&&e.confirmed&&!fallback&&e.lineup?.map((id,i)=><button className="we-pillar" key={i} data-slot={i} aria-label={"Inspect "+player(id)?.nickname} onMouseEnter={()=>select(i)} onMouseLeave={()=>select(-1)} onFocus={()=>select(i)} onBlur={()=>select(-1)} onClick={()=>inspect(i)}/>)}
  {!panel&&chapter===0&&<div className="we-hero">
@@ -126,7 +140,7 @@ function Realm({event:e,data,act,busy,notice}:{event:World;data:WorldData;act:Ac
  {!classic&&<>
  <label>Graphics <select value={quality} onChange={ev=>setQuality(ev.target.value)}>{["Auto","Low","Medium","High","Ultra"].map(q=><option key={q}>{q}</option>)}</select></label>
  <label><input type="checkbox" checked={reduced} onChange={ev=>setReduced(ev.target.checked)}/> Reduced motion</label>
- <button onClick={toggle}>{sound?"Mute":"Enable"} sound</button>
+ <button data-veil-sound="" disabled={playback==="starting"} onClick={toggle}>{sound?"Mute":"Enable"} sound</button>
  {[level,bed,effects].map((v,i)=><label key={i}>{["Volume","Ambience","Effects"][i]}<input type="range" value={v*100} onChange={ev=>[master,ambient,fx][i](+ev.target.value/100)}/></label>)}
  {fallback&&<p>Still mode · All event controls are available.</p>}</>}
  {auth.isAdmin&&<Link href="/admin/events">Manage events ↗</Link>}

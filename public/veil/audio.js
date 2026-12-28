@@ -93,20 +93,15 @@ export class Atmosphere{
   src.connect(filter).connect(this.gain(scale)).connect(pulse).connect(pan).connect(gain)
   drift.start();src.start(0,range(0,5))
  }
- async toggle(value){
-  if(value&&!this.ctx)this.init(new AudioContext())
-  this.enabled=value
-  clearTimeout(this.sleep)
-  if(!this.ctx)return
+ play(ctx,enabled){
+  if(enabled&&!this.ctx)this.init(ctx)
+  this.enabled=enabled
   this.mixLevels()
-  if(value){
-   try{await this.ctx.resume()}catch(e){this.enabled=false;this.mixLevels();throw e}
-  }else this.sleep=setTimeout(()=>{if(!this.enabled)this.ctx.suspend().catch(()=>{})},220)
  }
  mixLevels(){
   if(!this.ctx)return
   const t=this.now
-  this.master.gain.setTargetAtTime(this.enabled?this.level:0,t,.027)
+  this.master.gain.setTargetAtTime(this.enabled?this.level:0,t,this.enabled?.32:.027)
   this.fx.gain.setTargetAtTime(this.effects,t,.025)
   this.ambient.gain.setTargetAtTime(this.bed,t,.025)
  }

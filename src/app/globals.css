@@ -100,3 +100,4 @@
 .activity p{font-size:14px}
 .match-credits{margin-block:14px;overflow-wrap:anywhere;font-size:13px}
 @media(max-width:900px){.account-row{grid-template-columns:1fr;gap:10px}}
+@media(min-width:1101px) and (max-width:1320px){.nav-admin nav a,.nav-admin .nav-auth{padding-inline:8px;font-size:13px}}

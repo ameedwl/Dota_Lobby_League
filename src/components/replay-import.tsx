@@ -1,5 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
+import type {EventMatch} from "@/lib/worlds";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useLeague } from "@/lib/store";
@@ -14,7 +15,7 @@ import { mapReplay, parseReplay, replayLimit, reviewReplay, type Mapping, type R
 import type { LobbyMatch } from "@/lib/types";
 import { DraftList, PlayerNumbers, PositionSelect } from "./replay-scoreboard";
 
-export function ReplayImport({onCancel,onBusy,enrichFirst=false}:{enrichFirst?:boolean;onCancel:()=>void;onBusy:(busy:boolean)=>void}) {
+export function ReplayImport({roles,event,onCancel,onBusy,enrichFirst=false}:{roles?:Record<string,Mapping["position"]>;event?:EventMatch;enrichFirst?:boolean;onCancel:()=>void;onBusy:(busy:boolean)=>void}) {
   const input=useRef<HTMLInputElement>(null), request=useRef(0);
   const [file,setFile]=useState<{name:string;replay:Replay;key:number}>();
   const [reading,setReading]=useState(false),[saving,setSaving]=useState(false),[error,setError]=useState("");
@@ -43,13 +44,13 @@ export function ReplayImport({onCancel,onBusy,enrichFirst=false}:{enrichFirst?:b
         <button type="button" className="filter" disabled={saving} onClick={()=>{request.current++;setFile(undefined);setReading(false);setError("");onCancel();}}>Cancel import</button></div>
       {error && <p className="alert" role="alert">{error}</p>}
     </div>
-    {file && <ReplayPreview enrichFirst={enrichFirst} key={file.key} replay={file.replay} busy={saving} setBusy={value=>{setSaving(value);onBusy(value);}}/>}
+    {file && <ReplayPreview roles={roles} event={event} enrichFirst={enrichFirst} key={file.key} replay={file.replay} busy={saving} setBusy={value=>{setSaving(value);onBusy(value);}}/>}
   </section>;
 }
 
-function ReplayPreview({replay,busy,setBusy,enrichFirst}:{enrichFirst:boolean;replay:Replay;busy:boolean;setBusy:(busy:boolean)=>void}) {
+function ReplayPreview({roles,event,replay,busy,setBusy,enrichFirst}:{roles?:Record<string,Mapping["position"]>;event?:EventMatch;enrichFirst:boolean;replay:Replay;busy:boolean;setBusy:(busy:boolean)=>void}) {
   const store=useLeague(),auth=useAuth(),router=useRouter(),inFlight=useRef(false);
-  const {matches,players}=store, m=replay.match;
+  const {allMatches:matches,players}=store, m=replay.match;
   const duplicate=existingDotaMatch(matches,m.matchId);
   // Freeze the chosen revision. Polls can flag a conflict, never reset an admin's draft.
   const [target,setTarget]=useState<LobbyMatch|undefined>(duplicate);
@@ -100,7 +101,7 @@ function ReplayPreview({replay,busy,setBusy,enrichFirst}:{enrichFirst:boolean;re
       setProgress(enrich?"Updating saved statistics…":"Saving match and statistics…");
       const issue=await store.importReplay({p_id:id,p_replay:replay,p_mappings:maps,p_create:!enrich,
         p_expected_updated_at:target?.updatedAt??null,p_confirm:confirmed,p_confirm_date:confirmed && review.dateChanged,
-        p_mvp:target?null:mvp||null,p_runner:target?null:runner||null,p_notes:target?null:notes||null});
+        p_mvp:target?null:mvp||null,p_runner:target?null:runner||null,p_notes:target?null:notes||null},event);
       if (issue) throw new Error(issue);
       committed=true;setSaved(id);
       if (shots.length) await uploadScreenshots(screenshotApi(client),id,shots,()=>{},(n,total)=>setProgress("Screenshots "+n+" / "+total));
@@ -120,6 +121,9 @@ function ReplayPreview({replay,busy,setBusy,enrichFirst}:{enrichFirst:boolean;re
         {replay.warnings.map((w,i)=><p key={i} className="alert">{w}</p>)}
         {replay.players.some(p=>!p.heroId) && <p className="alert">Incomplete hero roster. Missing heroes stay unassigned. Hero history requires all ten picks.</p>}
         <DraftList events={replay.draft}/>
+        {event&&!enrich&&roles&&Object.keys(roles).length===10&&<button type="button" className="filter" onClick={()=>{
+          setMaps(prev=>prev.map(row=>({...row,position:row.position??roles[row.playerId]??null})));
+        }}>Fill missing positions for mapped event players</button>}
         {duplicate && <p className="alert">This Dota ID already belongs to <Link href={"/matches/"+duplicate.id}>a saved match</Link>. Only enrichment is available.</p>}
         <div className="filters">
           <button type="button" className={"filter"+(!enrich?" active":"")} aria-pressed={!enrich} disabled={!!duplicate} onClick={()=>choose(undefined,false)}>Create New Match</button>

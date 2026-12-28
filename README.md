@@ -1,5 +1,9 @@
 # Lobby Legends — Supabase setup
 
+For the local event preview, Discord setup, team balancing, match integration and test results, see [World Events](WORLD-EVENTS.md).
+
+For the existing league, follow the [World Events production review](WORLD-EVENTS-PRODUCTION.md) before changing Auth, the database or the deployed client.
+
 **Existing leagues** — Follow [Match Manager setup](MATCH-MANAGERS.md) for permissions, migration order, friend accounts, verification and publishing. Steps 1 through 4 below are for initial Owner setup only. Never use the Owner promotion script to grant Match Manager access.
 
 The current design and pure league statistics are preserved. Production league data now comes only from Supabase PostgreSQL. There is no automatic fixture or localStorage fallback. Supabase Auth persists the login session in browser storage; it does not store league history there.

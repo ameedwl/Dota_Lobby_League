@@ -138,7 +138,7 @@ export function UserManagement(){
     <section className="panel management">
       <div className="section-row"><h2>User Management</h2><button className="filter" disabled={busy}
         onClick={()=>{setMessage("");setVersion(v=>v+1);}}>Refresh accounts</button></div>
-      <p className="muted">Create the account in Supabase Auth first. Verify the email and user ID before granting access.</p>
+      <p className="muted">Use a dedicated password account for staff. Verify its email and user ID first. Discord-linked accounts cannot be promoted.</p>
       {message && <p role="status">{message}</p>}
       {accounts.map(a=>{
         const manager=a.assigned_role==="match_manager",owner=a.assigned_role==="admin";

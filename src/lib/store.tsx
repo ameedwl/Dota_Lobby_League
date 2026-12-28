@@ -1,4 +1,5 @@
 "use client";
+import type {EventMatch} from "./worlds";
 import type {ReplayRequest} from "./replay";
 import type {RerollCredit} from "./special-event";
 
@@ -13,17 +14,17 @@ import { useAuth } from "./auth";
 import { backendError,getSupabase } from "./supabase";
 import { decodeSnapshot,encodeMatch,encodePlayer,LeagueSettings } from "./backend";
 type RewardResult=Promise<{reward?:Reward;error:string|null}>;
-type Store=LeagueData&{rerollCredits:RerollCredit[];redeemBirthdayReroll:(credit:string,id:string,revision:number,requestId:string)=>RewardResult;rewardBaseline:RewardBaseline|null;rewardStreaks:RewardStreak[];rewardsV2Ready:boolean;
+type Store=LeagueData&{allMatches:LobbyMatch[];rerollCredits:RerollCredit[];redeemBirthdayReroll:(credit:string,id:string,revision:number,requestId:string)=>RewardResult;rewardBaseline:RewardBaseline|null;rewardStreaks:RewardStreak[];rewardsV2Ready:boolean;
  rerollReward:(id:string,revision:number,requestId:string)=>RewardResult;resetRewardConfiguration:(id:string,revision:number,requestId:string)=>RewardResult;grantReward:(player:string,reason:string,requestId:string)=>RewardResult;rewardAudit:(id:string)=>Promise<{audit:RewardAudit[];error:string|null}>;rewards:Reward[];rewardCatalog:RewardDefinition[];rewardsReady:boolean;
  rollReward:(id:string)=>Promise<{reward?:Reward;error:string|null}>;configureReward:(id:string,selection:RewardSelection,revision?:number)=>Promise<{reward?:Reward;error:string|null}>;cancelReward:(id:string,reason:string)=>Promise<{reward?:Reward;error:string|null}>;ready:boolean;hasSnapshot:boolean;error:string;settings:LeagueSettings;refresh:()=>Promise<boolean>;
- importReplay:(request:ReplayRequest)=>Promise<string|null>;
- addMatch:(m:LobbyMatch,openDota?:boolean)=>Promise<string|null>;updateMatch:(m:LobbyMatch)=>Promise<string|null>;deleteMatch:(id:string)=>Promise<string|null>;
+ importReplay:(request:ReplayRequest,event?:EventMatch)=>Promise<string|null>;
+ addMatch:(m:LobbyMatch,openDota?:boolean,event?:EventMatch)=>Promise<string|null>;updateMatch:(m:LobbyMatch)=>Promise<string|null>;deleteMatch:(id:string)=>Promise<string|null>;
  addPlayer:(p:Player)=>Promise<string|null>;updatePlayer:(p:Player)=>Promise<string|null>;deletePlayer:(id:string)=>Promise<string|null>;
  updateSettings:(s:LeagueSettings)=>Promise<string|null>};
 const C=createContext<Store|null>(null);
 export function LeagueProvider({children}:{children:React.ReactNode}){
  const auth=useAuth(),client=getSupabase();
- const [data,setData]=useState<LeagueData>({players:[],matches:[]}),[settings,setSettings]=useState<LeagueSettings>({name:"Lobby Legends",season:"Season I"});
+ const [data,setData]=useState<LeagueData & {allMatches:LobbyMatch[]}>({players:[],matches:[],allMatches:[]}),[settings,setSettings]=useState<LeagueSettings>({name:"Lobby Legends",season:"Season I"});
  const [rewardData,setRewardData]=useState<{rerollCredits:RerollCredit[];rewards:Reward[];rewardCatalog:RewardDefinition[];rewardsReady:boolean;rewardBaseline:RewardBaseline|null;rewardStreaks:RewardStreak[];rewardsV2Ready:boolean}>({rerollCredits:[],rewards:[],rewardCatalog:[],rewardsReady:false,rewardBaseline:null,rewardStreaks:[],rewardsV2Ready:false});
  const [hasSnapshot,setHasSnapshot]=useState(false);
  const [ready,setReady]=useState(false),[error,setError]=useState("");
@@ -72,10 +73,11 @@ export function LeagueProvider({children}:{children:React.ReactNode}){
    return null;
   }catch(e){return backendError(e as {message:string;code?:string});}finally{busy.current=false;}
  }
- const saveMatch=(m:LobbyMatch,create:boolean,openDota=false)=>{
-  if(existingDotaMatch(data.matches,m.dotaMatchId??"",m.id))return Promise.resolve("This Dota match has already been imported.");
+ const saveMatch=(m:LobbyMatch,create:boolean,openDota=false,event?:EventMatch)=>{
+  if(existingDotaMatch(data.allMatches,m.dotaMatchId??"",m.id))return Promise.resolve("This Dota match has already been imported.");
   const issue=validateMatch(m,data.players);
   if(issue)return Promise.resolve(issue);
+  if(create&&event)return write(()=>client!.rpc("world_action",{p_action:"record",p_event:event.event,p_data:{swapped:event.swapped,payload:{...encodeMatch(m),...(openDota&&{entry_method:"opendota"})}}}),false,true);
   return write(()=>client!.rpc("save_match",{p_match:{...encodeMatch(m),...(create&&openDota&&{entry_method:"opendota"})},p_create:create,p_expected_updated_at:m.updatedAt??null}),false,true);
  };
  const savePlayer=(p:Player,create:boolean)=>{
@@ -114,8 +116,8 @@ export function LeagueProvider({children}:{children:React.ReactNode}){
    catch{return {audit:[],error:"Could not load reward audit."};}
   },
   cancelReward:(id,reason)=>rewardAction("cancel_reward",{p_reward_id:id,p_reason:reason}),settings,ready,hasSnapshot,error,refresh,
-  importReplay:args=>write(()=>client!.rpc("import_replay",args),false,true),
-  addMatch:(m,openDota)=>saveMatch(m,true,openDota),updateMatch:m=>saveMatch(m,false),
+  importReplay:(args,event)=>write(()=>event&&args.p_create?client!.rpc("world_action",{p_action:"record",p_event:event.event,p_data:{source:"replay",swapped:event.swapped,payload:args}}):client!.rpc("import_replay",args),false,true),
+  addMatch:(m,openDota,event)=>saveMatch(m,true,openDota,event),updateMatch:m=>saveMatch(m,false),
   deleteMatch:async id=>{const issue=await write(()=>client!.from("matches").delete().eq("id",id).select("id"),true);if(!issue&&client)void cleanupScreenshotFiles(client).catch(()=>{});return issue;},
   addPlayer:p=>savePlayer(p,true),
   updatePlayer:p=>savePlayer(p,false),

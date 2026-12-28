@@ -43,6 +43,15 @@ export async function testManagers({db,role,test,admin,viewer}) {
    assert.deepEqual((await accounts()).filter(a=>a.assigned_role==="admin").map(a=>a.user_id),[admin]);
    await denied(run(manager,"select public.request_match_correction($1,'Winner')",[before.matches[0].id]));
  });
+ // Match the reviewed production protections before installing World Events in PGlite.
+ await db.exec("alter table private.match_attribution enable row level security; alter table private.replay_accounts enable row level security;");
+ const staff=await accounts();
+ await db.exec(await read("../supabase/migrations/202612260001_world_events.sql"));
+ await test("World Events preserves existing history and staff roles",async()=>{
+   assert.deepEqual(await snapshot(),{...prior,exhibitions:[]});
+   assert.deepEqual(await accounts(),staff);
+   await denied(run(manager,"select public.request_match_correction($1,'Winner')",[before.matches[0].id]));
+ });
  await test("player creation only, duplicate identities, reserved persona, photo and role boundaries",async()=>{
    for(const who of ["anon",viewer])await denied(register(who));
    for(const picture of ["javascript:alert(1)","https://example.invalid/track.png","data:image/jpeg;base64,/9j/AA=="]){

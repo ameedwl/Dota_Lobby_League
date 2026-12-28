@@ -5,6 +5,7 @@ import {ArrowLeft,Copy,SlidersHorizontal,Volume2,VolumeX,RotateCcw,X} from "luci
 import {DiscordButton,useWorlds,type Action} from "./data"
 import {GameLinks} from "./matches"
 import {useLeague} from "@/lib/store"
+import {officialOrigin} from "@/lib/domain"
 import {useAuth} from "@/lib/auth"
 import {calculatePlayerStats} from "@/lib/stats"
 import {joining,localTime,preferences,roles,scenePhase,status,type World,type WorldData} from "@/lib/worlds"
@@ -94,8 +95,9 @@ function Realm({event:e,data,act,busy,notice}:{event:World;data:WorldData;act:Ac
  function navigate(i:number){setChapter(i);open("");select(-1)}
  function inspect(i:number){select(i);open("profile")}
  async function copy(){
-  try{await navigator.clipboard.writeText(location.origin+"/events/"+e.id);setMessage("Event link copied")}
-  catch{setMessage(location.origin+"/events/"+e.id)}
+  const link=officialOrigin+"/events/"+e.id
+  try{await navigator.clipboard.writeText(link);setMessage("Event link copied")}
+  catch{setMessage(link)}
   setTimeout(()=>setMessage(""),3600)
  }
  const action=()=>{

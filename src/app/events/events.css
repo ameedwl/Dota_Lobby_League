@@ -83,3 +83,10 @@ body:has(.we-realm)>.nav,body:has(.we-realm)>footer{display:none}
 .we-hero h1.we-long{font-size:min(5.3vw,4.8vh);max-width:90%}
 @media(min-width:800px){.we-hero h1.we-long{font-size:min(3vw,5vh)}}
 @media(max-width:700px){.we-tip{bottom:19%}}
+.we-desk .we-delete{color:#ffb3a2;border:1px solid #a05243;background:#281516;border-radius:6px;padding:8px 14px}
+.we-desk .we-delete:hover{background:#482225}
+.we-top [data-veil-sound]{position:relative}
+.we-enable{font:600 11px Georgia;letter-spacing:.05em;white-space:nowrap;color:#ffe5b5}
+.we-mix .we-enable{margin-left:7px;vertical-align:middle}
+.we-top .we-enable{position:absolute;right:0;top:calc(100% + 6px);padding:6px 10px;background:#100e0cd9;border:1px solid #e9c47b66;border-radius:12px}
+@media(max-width:420px){.we-cinema .we-skip{padding:11px 13px;font-size:10px}.we-cinema .we-mix{padding:9px}}

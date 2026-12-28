@@ -84,7 +84,7 @@ const staffRpcs=[
  "save_profile_appearance(null,0,'{}')","roll_reward(null)","grant_reward_roll(null,null,null)",
  "configure_reward(null,'{}')","cancel_reward(null,null)","reroll_reward(null,0,null)",
  "reset_reward_configuration(null,0,null)","use_birthday_reroll(null,null,0,null)",
- "world_read(null,true)","world_action('create',null,'{}')"
+ "delete_world_event(null,null,null)", "world_read(null,true)","world_action('create',null,'{}')"
 ]
 const checkStaffDenials=async(id,method)=>{
  for(const rpc of staffRpcs){
@@ -136,6 +136,47 @@ await assert.rejects(owner('link',{player:p[1],discord}))
 assert.equal((await read(user)).me,p[0])
 assert(!JSON.stringify(await read()).includes(discord))
 console.log('PASS private links, unlinked requests, password-only staff, duplicate IDs')
+const erase=(id,version,name=setup.name)=>run(id,"select public.delete_world_event($1,$2,$3) value",[eid,version,name])
+eid=await owner('create',setup)
+for(const who of [null,user,manager])await deny(erase(who,1))
+await deny(run(manager,"delete from private.worlds where id=$1",[eid]))
+await deny(run(admin,"delete from private.world_deletions"))
+await assert.rejects(erase(admin,null),/changed/)
+await assert.rejects(erase(admin,1,null),/changed/)
+await assert.rejects(erase(admin,1,"Wrong name"),/changed/)
+await assert.rejects(act(manager,"delete",{version:1}))
+await assert.rejects(act(admin,"delete",{version:1}))
+assert.equal(await erase(admin,1),eid)
+await assert.rejects(erase(admin,1),/no longer exists/)
+assert.equal(await event(),undefined)
+eid=await owner("create",setup)
+await edit("status",{status:"open"})
+await assert.rejects(erase(admin,2),/draft or cancelled/)
+for(const player of p)await owner("add",{player})
+assert.equal((await event()).waiting,2)
+assert.equal((await event()).lineup.length,10)
+const stale=(await event()).version
+await edit("status",{status:"cancelled"})
+const latest=(await event()).version
+await assert.rejects(erase(admin,stale),/changed/)
+const protectedRows=async()=>Promise.all([
+ q(await readFile(new URL('checks/world-events-preservation.sql',root),'utf8')),
+ ...["private.discord_links","private.discord_requests","storage.objects","public.exhibitions","private.world_games","private.world_honors"].map(table=>q("select * from "+table))
+])
+const existing=await protectedRows()
+assert((await read()).events.some(x=>x.id===eid))
+const attempts=await Promise.allSettled([erase(admin,latest),erase(admin,latest)])
+assert.equal(attempts.filter(x=>x.status==="fulfilled").length,1)
+assert.deepEqual(await protectedRows(),existing)
+assert.equal(await event(),undefined)
+for(const who of [null,user,manager,admin])assert(!(await read(who)).events.some(x=>x.id===eid))
+for(const table of ["world_entries","world_log"])assert.equal((await q("select * from private."+table+" where event=$1",[eid])).length,0)
+const [audit]=await q("select * from private.world_deletions where event=$1",[eid])
+assert.equal(audit.actor,admin);assert.equal(audit.name,setup.name);assert.equal(audit.status,"cancelled")
+assert(audit.activity.some(x=>x.action==="teams proposed"))
+await deny(run(user,"select * from private.world_deletions"))
+await assert.rejects(act(user,"join"))
+console.log("PASS Owner-only draft and cancelled deletion, audit, waitlist, stale and repeated requests, unchanged league and identities")
 eid=await owner('create',setup)
 assert.equal((await read()).events.length,0)
 await edit('status',{status:'open'})
@@ -182,6 +223,7 @@ const game=(winner,swap=false,sub=false)=>({id:randomUUID(),winner_team:winner,p
 const first=game('radiant')
 await act(manager,'record',{payload:first})
 assert.deepEqual((await event()).wins,[1,0])
+await assert.rejects(erase(admin,(await event()).version),/match history/)
 await assert.rejects(act(manager,'attach',{match:first.id}))
 const second=game('dire',true,true)
 await act(manager,'record',{payload:second,swapped:true})
@@ -263,6 +305,23 @@ await act(manager,"record",{source:"replay",payload:{p_id:replayId,p_replay:repl
 assert.equal((await event()).winner,replay.match.winner)
 assert.equal((await q("select count(*) n from public.match_players where match_id=$1 and details is not null",[replayId]))[0].n,10)
 console.log("PASS replay JSON event save and statistics")
+const played=eid
+const prior=await protectedRows()
+await assert.rejects(erase(admin,(await event()).version),/awarded honors/)
+await owner("detach",{match:replayId})
+await edit("status",{status:"cancelled"})
+await assert.rejects(erase(admin,(await event()).version),/match history/)
+assert.equal((await event()).id,played)
+eid=await owner("create",setup)
+await q("insert into private.world_honors(event,player,title) values ($1,$2,'Champion')",[eid,p[0]])
+await assert.rejects(erase(admin,1),/awarded honors/)
+assert.equal((await event()).honors[p[0]],"Champion")
+const populated=await protectedRows()
+assert.deepEqual(populated[0],prior[0])
+eid=await owner("create",setup)
+await erase(admin,1)
+assert.deepEqual(await protectedRows(),populated)
+console.log("PASS protected game, detached history, standalone honor and populated league preservation")
 console.log("PASS seeded repeatability, empty and limited history, position metrics, zero vs missing, reserves, ranked single game and result correction")
 }
 }catch(e){console.error(e.message,e.where,e.detail,e.stack?.slice(0,500));process.exitCode=1}finally{await db.close()}

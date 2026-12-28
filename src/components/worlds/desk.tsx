@@ -1,6 +1,7 @@
 "use client"
 import {useState} from "react"
 import Link from "next/link"
+import {eventClick} from "./sound"
 import {useLeague} from "@/lib/store"
 import {PageHeader} from "@/components/ui"
 import {Portrait} from "@/components/dossier/insignia"
@@ -65,16 +66,25 @@ function Manage({event:e,act,busy}:{event:Managed;act:Action;busy:boolean}){
  const {players}=useLeague()
  const [player,setPlayer]=useState("")
  const locked=["cancelled","completed"].includes(e.status)
+ const protectedHistory=e.games.length>0||Object.keys(e.honors).length>0||
+  e.log.some(r=>["record","attach","detach","completed"].includes(r.action))
+ function deleteEvent(){
+  if(busy||protectedHistory||!confirm("Permanently delete “"+e.name+"”?\n\nThis removes registrations, the waiting list and proposed teams. This cannot be undone."))return
+  void act("delete",e.id,{p_version:e.version,p_confirm_name:e.name})
+ }
  const state=(next:string)=>act("status",e.id,{status:next,version:e.version})
  const name=(id:string)=>players.find(p=>p.id===id)?.nickname??"Vacant"
  return <section className="panel">
  <div className="eyebrow">{status(e,Date.now())} · {localTime(e.starts)}</div><h2>{e.name}</h2>
  <div className="filters">
- {e.visible&&e.status!=="draft"&&<Link className="button" href={"/events/"+e.id}>View event</Link>}
+ {e.visible&&e.status!=="draft"&&<Link className="button" onClick={ev=>eventClick(ev,e)} href={"/events/"+e.id}>View event</Link>}
  {!locked&&!e.confirmed&&<><button onClick={()=>void state("upcoming")}>Schedule</button><button onClick={()=>void state("open")}>Open registration</button></>}
  {!locked&&e.confirmed&&!e.games.length&&<><button onClick={()=>void state("playing")}>Start series</button><button onClick={()=>void act("reopen",e.id,{version:e.version})}>Reopen lineup</button></>}
  {!locked&&!e.games.length&&<><button onClick={()=>void state("postponed")}>Postpone</button><button onClick={()=>{if(confirm("Cancel this event permanently?"))void state("cancelled")}}>Cancel event</button></>}
+ {!protectedHistory&&["draft","cancelled"].includes(e.status)&&
+  <button type="button" className="we-delete" disabled={busy} onClick={deleteEvent}>Delete event</button>}
  </div>
+ {protectedHistory&&<p>Permanent deletion is blocked because this event has match history or awarded honors.</p>}
  {!locked&&<details><summary>Event configuration</summary><Config event={e} act={act}/></details>}
  <h3>Registrations · {e.count}/{e.capacity} · {e.waiting} waiting</h3>
  {e.entries.map(r=><div className="we-id" key={r.player}><b>{name(r.player)} · {r.state}</b><small>{localTime(r.joined)} · {r.pref??"Flexible"} {r.alt&&" / "+r.alt}</small>

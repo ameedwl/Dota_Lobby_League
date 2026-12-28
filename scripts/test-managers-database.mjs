@@ -47,6 +47,7 @@ export async function testManagers({db,role,test,admin,viewer}) {
  await db.exec("alter table private.match_attribution enable row level security; alter table private.replay_accounts enable row level security;");
  const staff=await accounts();
  await db.exec(await read("../supabase/migrations/202612260001_world_events.sql"));
+ await db.exec(await read("../supabase/migrations/202612280001_delete_world_event.sql"));
  await test("World Events preserves existing history and staff roles",async()=>{
    assert.deepEqual(await snapshot(),{...prior,exhibitions:[]});
    assert.deepEqual(await accounts(),staff);

@@ -29,7 +29,7 @@ export function useWorlds<T extends WorldData=WorldData>(id:string|null=null,man
   return()=>{invalidate();clearInterval(timer);window.removeEventListener("focus",poll)}
  },[load,user?.id,manage,invalidate])
  useEffect(()=>{
-  if(notice!=="Saved")return
+  if(notice!=="Saved"&&notice!=="Event deleted.")return
   const clear=setTimeout(()=>setNotice(""),2600)
   return()=>clearTimeout(clear)
  },[notice])
@@ -39,9 +39,15 @@ export function useWorlds<T extends WorldData=WorldData>(id:string|null=null,man
   try{
    const db=getSupabase()
    if(!db||!(await db.auth.getUser()).data.user)throw Error("Please sign in again.")
-   const r=await db.rpc("world_action",{p_action:action,p_event:event,p_data:fields})
+   const r=action==="delete"
+    ?await db.rpc("delete_world_event",{p_event:event,...fields})
+    :await db.rpc("world_action",{p_action:action,p_event:event,p_data:fields})
    if(r.error)throw Error(r.error.code==="23505"?"This identity, registration or game is already assigned.":r.error.code==="P0001"?r.error.message:"Unable to save. Check permissions, dates and required fields.")
-   await load();setNotice("Saved")
+   if(action==="delete"){
+    invalidate()
+    setData(previous=>previous&&({...previous,events:previous.events.filter(e=>e.id!==event)}))
+   }
+   await load();setNotice(action==="delete"?"Event deleted.":"Saved")
    return true
   }catch(e){setNotice(e instanceof Error?e.message:"Unable to save.");return false}
   finally{running.current=false;setBusy(false)}

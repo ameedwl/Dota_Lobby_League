@@ -29,8 +29,8 @@ module.exports=async({user,admin,manager,run,p,owner,setup})=>{
    return {access_token:encode({alg:"HS256"})+"."+encode({sub:id,exp,role:"authenticated"})+".c2ltdWxhdGVk",refresh_token:randomUUID(),token_type:"bearer",expires_in:3600,expires_at:exp,user:u}
   }
   const sessions=Object.fromEntries(Object.keys(actors).map(a=>[a,session(a)]))
-  async function fresh(){
-   const page=await browser.newPage({viewport:{width:1440,height:900}})
+  async function fresh(options={}){
+   const page=await browser.newPage({viewport:{width:1440,height:900},...options})
    page.setDefaultTimeout(13000)
    page.on("pageerror",e=>errors.push(e.message.slice(0,180)))
    await page.route("**/*",async route=>{
@@ -59,6 +59,7 @@ module.exports=async({user,admin,manager,run,p,owner,setup})=>{
      if(path==="/rest/v1/profiles")return send([{role:profiles[actor]}])
      if(path.endsWith("/league_snapshot"))return send(await run(id,"select public.league_snapshot() value"))
      if(path.endsWith("/world_read"))return send(await run(id,"select public.world_read($1,$2) value",[args.p_id,args.p_manage]))
+     if(path.endsWith("/delete_world_event"))return send(await run(id,"select public.delete_world_event($1,$2,$3) value",[args.p_event,args.p_version,args.p_confirm_name]))
      if(path.endsWith("/world_action"))return send(await run(id,"select public.world_action($1,$2,$3) value",[args.p_action,args.p_event,args.p_data]))
      return send([])
     }catch(err){errors.push(path+" "+err.message.slice(0,120));return send({message:"Local fixture rejected request"},400)}
@@ -97,7 +98,6 @@ module.exports=async({user,admin,manager,run,p,owner,setup})=>{
   page=await fresh()
   await page.goto(url+"/events");await page.waitForSelector(".world-row")
   await shot("index")
-  await open();await page.waitForTimeout(1600)
   // Measure actual Web Audio output inside this test page. No device recording.
   await page.evaluate(async()=>{
    const {Atmosphere}=await import("/veil/audio.js")
@@ -106,6 +106,7 @@ module.exports=async({user,admin,manager,run,p,owner,setup})=>{
     init.call(this,ctx)
     const analyser=ctx.createAnalyser()
     this.master.connect(analyser)
+    globalThis.graphs=(globalThis.graphs||0)+1
     globalThis.testMix=this
     globalThis.testPeak=()=>{
      const d=new Float32Array(analyser.fftSize)
@@ -114,8 +115,10 @@ module.exports=async({user,admin,manager,run,p,owner,setup})=>{
     }
    }
   })
-  await page.getByRole("button",{name:"Enable sound"}).click()
+  await page.locator(".world-row").first().click()
   await page.getByRole("button",{name:"Mute sound"}).waitFor()
+  await page.getByRole("button",{name:"Skip cinematic"}).click()
+  await page.waitForTimeout(1600)
   await page.waitForFunction(()=>globalThis.testPeak()>.002)
   await page.getByRole("button",{name:"Event settings"}).click()
   await page.getByRole("slider",{name:"Ambience"}).fill("0")
@@ -126,15 +129,27 @@ module.exports=async({user,admin,manager,run,p,owner,setup})=>{
   await page.waitForFunction(()=>globalThis.testMix.lastDrop>0&&globalThis.testPeak()>.008)
   console.log("PASS ambient output and isolated water hover")
   await page.mouse.move(750,625,{steps:20})
+  await page.getByRole("button",{name:"Event settings"}).click()
+  await page.getByRole("slider",{name:"Ambience"}).fill("70")
+  await page.click(".we-close")
   await page.getByRole("button",{name:"Mute sound"}).click()
+  await page.waitForFunction(()=>globalThis.testMix.ctx.state==="suspended")
+  await page.getByRole("button",{name:"Enable sound"}).click()
+  await page.waitForFunction(()=>globalThis.testPeak()>.002&&globalThis.testMix.ctx.state==="running")
+  assert.equal(await page.evaluate(()=>globalThis.graphs),1)
+  await page.keyboard.press("m")
   await page.waitForFunction(()=>globalThis.testMix.ctx.state==="suspended")
   await shot("veil")
   console.log("Desktop graphics",await page.locator(".we-realm").evaluate(el=>[el.dataset.fps,el.dataset.quality]))
   await page.click(".discord-signin")
   await page.waitForURL(url+"/events/"+event)
   await page.click(".we-skip")
+  await page.getByRole("button",{name:"Enable sound"}).waitFor()
+  assert.equal(await page.locator(".we-enable").count(),0)
   await page.getByText("Join Event",{exact:true}).click()
   await page.waitForSelector(".we-panel")
+  assert.equal(await page.locator('.we-top [aria-pressed="false"]').count(),1)
+  console.log("PASS card activation, single graph, unmute and persisted mute through player login")
   await shot("registered")
   const state=async()=> (await run(admin,"select public.world_read($1,true) value",[event])).events[0]
   assert.equal((await state()).count,8)
@@ -146,11 +161,44 @@ module.exports=async({user,admin,manager,run,p,owner,setup})=>{
    await page.click("form button")
    await page.waitForURL(url+(actor==="owner"?"/":"/admin"))
   }
+  const name="Retired tournament"
+  const other=await owner("create",{...setup,name})
+  const retired=url+"/events/"+other
   await login("owner")
   await page.goto(url+"/admin/events")
+  const select=page.getByLabel("Manage event")
+  await select.selectOption(other)
+  page.once("dialog",dialog=>dialog.accept())
+  await page.getByRole("button",{name:"Cancel event"}).click()
+  await page.locator(".we-desk .panel").filter({hasText:name}).getByText(/Cancelled/).first().waitFor()
+  const remove=page.getByRole("button",{name:"Delete event"})
+  page.once("dialog",dialog=>{assert(dialog.message().includes(name));return dialog.dismiss()})
+  await remove.click()
+  assert.equal(await select.inputValue(),other)
+  const spectator=await fresh()
+  await spectator.goto(url+"/events/history")
+  await spectator.getByText(name,{exact:true}).waitFor()
+  page.once("dialog",dialog=>dialog.accept())
+  await remove.click()
+  await page.getByText("Event deleted.",{exact:true}).waitFor()
+  assert.equal(await select.inputValue(),event)
+  assert.equal(await select.locator('option[value="'+other+'"]').count(),0)
+  for(const tab of ["","/history","/completed","/active","/upcoming"]){
+   await spectator.goto(url+"/events"+tab)
+   await spectator.locator(".world-row").or(spectator.getByText("No events here yet.",{exact:false})).first().waitFor()
+   assert.equal(await spectator.getByText(name,{exact:true}).count(),0)
+  }
+  await spectator.goto(retired)
+  await spectator.getByText("This event is private or unavailable.").waitFor()
+  await spectator.close()
+  console.log("PASS named confirmation, dismiss, cancellation, deletion, listings, dashboard and direct link")
   await page.waitForSelector(".we-editor")
   await page.locator(".we-editor").scrollIntoViewIfNeeded()
   await shot("owner")
+  await page.getByRole("link",{name:"View event"}).click()
+  await page.getByRole("button",{name:"Mute sound"}).waitFor()
+  await page.goto(url+"/admin/events")
+  await page.waitForSelector(".we-editor")
   page.once("dialog",dialog=>dialog.accept())
   await page.getByText("Confirm teams",{exact:true}).click()
   await page.getByText("Reopen lineup",{exact:true}).waitFor()
@@ -191,10 +239,40 @@ module.exports=async({user,admin,manager,run,p,owner,setup})=>{
   await page.locator(".we-nav button").nth(1).click()
   assert.equal(await page.locator(".we-lineup button").count(),10)
   await shot("fallback")
+  await page.close()
+  // A browser may keep resume() pending without ever rejecting it.
+  page=await fresh({hasTouch:true,isMobile:true,viewport:{width:390,height:844}})
+  await page.addInitScript(()=>{
+   const Native=window.AudioContext
+   let tapped=false
+   window.addEventListener("pointerup",()=>{tapped=true},{capture:true})
+   window.AudioContext=class extends Native{
+    constructor(){super();globalThis.testCtx=this}
+    get state(){return this.locked===false?super.state:"suspended"}
+    resume(){
+     if(!tapped)return new Promise(()=>{})
+     this.locked=false
+     return super.resume()
+    }
+   }
+  })
+  await page.goto(url+"/events/"+event)
+  await page.locator(".we-enable").waitFor()
+  assert.equal(await page.getByRole("button",{name:"Mute sound"}).count(),0)
+  await page.getByRole("button",{name:"Enable sound"}).tap()
+  await page.getByRole("button",{name:"Mute sound"}).waitFor()
+  await page.reload()
+  await page.locator(".we-enable").waitFor()
+  await page.getByRole("button",{name:"Skip cinematic"}).tap()
+  await page.getByRole("button",{name:"Mute sound"}).waitFor()
+  await page.getByRole("link",{name:"Back to events"}).tap()
+  await page.waitForFunction(()=>globalThis.testCtx?.state==="closed")
+  console.log("PASS blocked direct link, mobile enable button, gesture fallback and exit cleanup")
   assert.deepEqual(errors,[])
   console.log("PASS local OAuth redirect and callback, website registration, staff login, confirmation, lineup import, pillars, mobile, champions and fallback")
  }catch(e){
   if(page&&!page.isClosed()){
+   console.log(await page.evaluate(()=>({state:globalThis.testCtx?.state,buttons:[...document.querySelectorAll("[data-veil-sound]")].map(b=>b.outerHTML.slice(0,160))})))
    console.log((await page.locator("body").innerText()).slice(0,390),errors.slice(0,3))
    await page.screenshot({path:".next-build/world-fail.png"})
   }

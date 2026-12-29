@@ -128,6 +128,16 @@ module.exports=async({user,admin,manager,run,p,owner,setup})=>{
   await page.mouse.move(630,615)
   await page.waitForFunction(()=>globalThis.testMix.lastDrop>0&&globalThis.testPeak()>.008)
   console.log("PASS ambient output and isolated water hover")
+  const shared="https://dota-lobby-league.vercel.app/events/"+event
+  await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{configurable:true,value:{
+   writeText:async link=>{globalThis.copiedLink=link}
+  }}))
+  await page.getByRole("button",{name:"Copy event link"}).click()
+  assert.equal(await page.evaluate(()=>globalThis.copiedLink),shared)
+  await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{value:undefined}))
+  await page.getByRole("button",{name:"Copy event link"}).click()
+  await page.getByText(shared,{exact:true}).waitFor()
+  console.log("PASS official event link with and without clipboard access")
   await page.mouse.move(750,625,{steps:20})
   await page.getByRole("button",{name:"Event settings"}).click()
   await page.getByRole("slider",{name:"Ambience"}).fill("70")

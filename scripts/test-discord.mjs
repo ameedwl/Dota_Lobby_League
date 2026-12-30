@@ -2,6 +2,57 @@ import assert from "node:assert/strict"
 import {randomUUID} from "node:crypto"
 import {readFile} from "node:fs/promises"
 
+// PGlite does not ship safeupdate. Inspect the installed PL/pgSQL bodies
+// and scheduled SQL, excluding comments, literals and nested WHERE clauses.
+function unfiltered(rows){
+ const failures=[]
+ for(const {name,body} of rows){
+  const sql=body.replace(/'(?:''|[^'])*'|--[^\n]*/g," ")
+  for(const [statement] of sql.matchAll(/\b(?:update\s+[\w.]+\s+set|delete\s+from\s+[\w.]+)\b[^;]*/gi)){
+   let outer=statement
+   while(/\([^()]*\)/.test(outer))outer=outer.replace(/\([^()]*\)/g," ")
+   if(!/\bwhere\b/i.test(outer))failures.push(name)
+  }
+ }
+ return failures.sort()
+}
+
+async function verifySafeUpdate(db,q){
+ const installed=()=>q(`select proname as name, prosrc as body from pg_proc
+   where pronamespace in ('public'::regnamespace,'private'::regnamespace)
+     and proname in ('discord_dirty','discord_control','discord_claim','discord_finish','wake_discord')
+   union all select name,body from cron.jobs order by name`)
+ const fresh=await installed()
+ assert.equal(fresh.length,7)
+ assert.deepEqual(unfiltered(fresh),[])
+
+ // Reproduce the already-configured PR #7 installation with work pending.
+ const sql=path=>readFile(new URL("../supabase/"+path,import.meta.url),"utf8")
+ const original=await sql("migrations/202612300001_discord_outbox.sql")
+ for(const name of ["discord_control","discord_finish"]){
+  const start=original.indexOf("create function public."+name+"(")
+  const end=original.indexOf("end $$;",start)
+  await db.exec(original.slice(start,end+7).replace("create function","create or replace function"))
+ }
+ const [{definition}]=await q("select pg_get_functiondef('private.wake_discord()'::regprocedure) definition")
+ await db.exec(definition.replace(" where singleton = true;",";"))
+ assert.deepEqual(unfiltered(await installed()),["discord_control","discord_finish","discord_finish","wake_discord"])
+ const snapshot=async()=>({
+  functions:await q("select oid,proowner,proacl::text,prosecdef,proconfig from pg_proc where proname like 'discord_%' or proname='wake_discord' order by oid"),
+  settings:await q("select * from private.discord_settings"),
+  deliveries:await q("select * from private.discord_delivery order by event,kind"),
+  jobs:await q("select * from cron.jobs order by name")
+ })
+ const before=await snapshot()
+ assert.equal(before.deliveries.length,3)
+ await db.exec(await sql("migrations/202612300002_discord_safe_update.sql"))
+ assert.deepEqual(await snapshot(),before)
+ const upgraded=await installed()
+ assert.deepEqual(unfiltered(upgraded),[])
+ assert.deepEqual(upgraded,fresh)
+ console.log("PASS four unsafe writes detected before upgrade, zero after, identical fresh setup, preserved grants, jobs and queue")
+}
+
 export async function testDiscord({db,q,run,user,admin,manager,setup,p}){
  const owner=(a,id,data={})=>run(admin,"select public.world_action($1,$2,$3) value",[a,id,data])
  // Exercise the actual wake predicate against local doubles. No external requests.
@@ -13,7 +64,10 @@ export async function testDiscord({db,q,run,user,admin,manager,setup,p}){
    create function net.http_post(url text, headers jsonb, body jsonb, timeout_milliseconds int)
     returns void language sql as $$insert into net.calls values(url)$$;
    create schema cron;
-   create function cron.schedule(text,text,text) returns int language sql as $$select 1$$;
+   create table cron.jobs(name text primary key, schedule text, body text);
+   create function cron.schedule(text,text,text) returns int language sql as $$
+    insert into cron.jobs values($1,$2,$3) returning 1
+   $$;
  `)
  await db.exec(await readFile(new URL("../supabase/discord-scheduler.sql",import.meta.url),"utf8"))
  const wakes=async()=>{
@@ -33,7 +87,7 @@ export async function testDiscord({db,q,run,user,admin,manager,setup,p}){
   result==="ok" && j.method==="POST"?({event:"110000000000000001",ready:"110000000000000002",teams:"110000000000000003"})[j.kind]:null,wait])
  const advance=async()=>{
   await q("update private.discord_delivery set due=now() where due < now()+interval '10 minutes'")
-  await q("update private.discord_settings set cooldown=null")
+  await q("update private.discord_settings set cooldown=null where singleton = true")
  }
  const drain=async()=>{
   await advance()
@@ -54,13 +108,18 @@ export async function testDiscord({db,q,run,user,admin,manager,setup,p}){
  await assert.rejects(run(admin,"select public.discord_claim()"))
  await assert.rejects(run(user,"select public.discord_finish(null,'ok')"))
  assert.equal((await control("status")).enabled,false)
- await control("enable")
+ assert.equal((await control("enable")).enabled,true)
  assert.equal(await wakes(),0)
  await assert.rejects(control("announce",admin,null,1))
  await edit("status",{status:"open"})
  assert.equal(await claim(),null)
  await Promise.all([control("announce"),control("announce")])
+ await verifySafeUpdate(db,q)
+ assert.equal((await control("disable")).enabled,false)
+ assert.equal(await wakes(),0)
+ assert.equal((await control("enable")).enabled,true)
  assert.equal(await wakes(),1)
+ assert.equal((await q("select last_wake is not null as awake from private.discord_settings"))[0].awake,true)
  assert.equal(await wakes(),1)
  const started=await Promise.all([claim(),claim()])
  assert.equal(started.filter(Boolean).length,1)
@@ -79,7 +138,8 @@ export async function testDiscord({db,q,run,user,admin,manager,setup,p}){
  const join=who=>run(who,"select public.world_action('join',$1) value",[id],"oauth")
  await Promise.all([join(user),join(second)])
  assert.equal(await finish(first),false)
- await finish(creating)
+ assert.equal(await finish(creating),true)
+ assert((await control("status")).synced)
  const [update]=await drain()
  assert.equal(update.method,"PATCH");assert.equal(update.message,"110000000000000001")
  assert.equal(update.data.count,2)
@@ -112,7 +172,9 @@ export async function testDiscord({db,q,run,user,admin,manager,setup,p}){
  await advance()
  const limited=await claim()
  assert.equal(limited.data.status,"postponed")
- await finish(limited,"limit",35)
+ assert.equal(await finish(limited,"limit",35),true)
+ assert.equal((await q("select cooldown>now()+interval '30 seconds' as limited from private.discord_settings"))[0].limited,true)
+ assert.equal(await wakes(),1)
  assert.equal(await claim(),null)
  await drain()
  await edit("status",{status:"cancelled"})
@@ -134,7 +196,7 @@ export async function testDiscord({db,q,run,user,admin,manager,setup,p}){
  await assert.rejects(control("send_confirmed_test"))
  const test=await claim()
  assert.equal(test.kind,"test")
- await q("update private.discord_delivery set expires=now()")
+ await q("update private.discord_delivery set expires=now() where lease=$1",[test.lease])
  assert.equal(await claim(),null)
  assert.equal((await control("status")).jobs[0].failure,"uncertain")
  const zero="00000000-0000-0000-0000-000000000000"

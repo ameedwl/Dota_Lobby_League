@@ -19,7 +19,7 @@ begin
   url:='https://dota-lobby-league.vercel.app/api/discord/worker',
   headers:=jsonb_build_object('Content-Type','application/json','Authorization','Bearer '||token),
   body:='{}'::jsonb, timeout_milliseconds:=30000);
- update private.discord_settings set last_wake=now();
+ update private.discord_settings set last_wake=now() where singleton = true;
 end $$;
 revoke all on function private.wake_discord() from public,anon,authenticated,service_role;
 select cron.schedule('lobby-discord','15 seconds','select private.wake_discord()');

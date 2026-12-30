@@ -10,7 +10,7 @@ const root=new URL('../supabase/',import.meta.url)
 try{
 await db.exec(`
  create role anon nologin; create role authenticated nologin;
- create role supabase_auth_admin nologin;
+ create role supabase_auth_admin nologin; create role service_role nologin;
  create schema storage;
  create table storage.buckets(id text primary key,name text not null,public boolean default false,file_size_limit bigint,allowed_mime_types text[]);
  create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text references storage.buckets(id),name text not null,metadata jsonb default '{}',unique(bucket_id,name));
@@ -136,6 +136,7 @@ await assert.rejects(owner('link',{player:p[1],discord}))
 assert.equal((await read(user)).me,p[0])
 assert(!JSON.stringify(await read()).includes(discord))
 console.log('PASS private links, unlinked requests, password-only staff, duplicate IDs')
+await (await import("./test-discord.mjs")).testDiscord({db,q,run,user,admin,manager,setup,p})
 const erase=(id,version,name=setup.name)=>run(id,"select public.delete_world_event($1,$2,$3) value",[eid,version,name])
 eid=await owner('create',setup)
 for(const who of [null,user,manager])await deny(erase(who,1))

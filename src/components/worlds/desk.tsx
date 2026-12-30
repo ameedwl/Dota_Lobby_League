@@ -8,6 +8,7 @@ import {Portrait} from "@/components/dossier/insignia"
 import {labels,localTime,status,type Desk,type Managed} from "@/lib/worlds"
 import {useWorlds,type Action} from "./data"
 import {Editor} from "./editor"
+import {DiscordPanel} from "./discord"
 import {GameLinks} from "./matches"
 
 function inputTime(iso:string){
@@ -108,7 +109,9 @@ export function WorldDesk(){
  {data.events.filter(e=>e.status==="proposed"||e.review).map(e=><button className="we-warning" key={e.id} onClick={()=>setSelected(e.id)}>{e.name} · Review required →</button>)}
  <details className="panel"><summary>Create event</summary><Config act={act}/></details>
  {event&&<><select aria-label="Manage event" value={event.id} onChange={ev=>setSelected(ev.target.value)}>{data.events.map(x=><option key={x.id} value={x.id}>{x.name} · {labels[x.status]}</option>)}</select>
- <Manage key={event.id} event={event} act={act} busy={busy}/></>}
+ </>}
+ <DiscordPanel event={event}/>
+ {event&&<Manage key={event.id} event={event} act={act} busy={busy}/>}
  <Identities data={data} act={act}/>
  </fieldset>}</div>
 }

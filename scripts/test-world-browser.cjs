@@ -35,6 +35,12 @@ module.exports=async({user,admin,manager,run,p,owner,setup})=>{
    page.on("pageerror",e=>errors.push(e.message.slice(0,180)))
    await page.route("**/*",async route=>{
     const req=route.request(),u=new URL(req.url()),path=u.pathname
+    if(u.origin===url && path==="/api/discord"){
+     const {action,event:id,version,kind}=req.postDataJSON()
+     if(req.headers().authorization!=="Bearer "+sessions.owner.access_token)return route.fulfill({status:403})
+     const data=await run(admin,"select public.discord_control($1,$2,$3,$4) value",[action==="check"?"status":action,id??null,kind??null,version??null])
+     return route.fulfill({json:{...data,configured:true,connection:action==="check"?"Connected":"Configured"}})
+    }
     if(u.origin===url)return route.continue()
     if(u.origin!=="http://127.0.0.1:54544")return route.abort()
     const headers={"access-control-allow-origin":url,"access-control-allow-headers":"*","access-control-allow-methods":"GET,POST,OPTIONS","content-type":"application/json"}
@@ -177,6 +183,18 @@ module.exports=async({user,admin,manager,run,p,owner,setup})=>{
   await login("owner")
   await page.goto(url+"/admin/events")
   const select=page.getByLabel("Manage event")
+  await select.selectOption(event)
+  await page.getByRole("button",{name:"Test Connection"}).click()
+  await page.getByText("Connection test · Connected").waitFor()
+  await page.getByRole("button",{name:"Enable integration"}).click()
+  page.once("dialog",dialog=>dialog.dismiss())
+  await page.getByRole("button",{name:"Send Test Message"}).click()
+  assert.equal((await run(admin,"select public.discord_control() value")).jobs.length,0)
+  await page.getByRole("button",{name:"Announce on Discord"}).click()
+  await page.getByText(/Sync pending/).waitFor()
+  await page.getByRole("button",{name:"Disable integration"}).click()
+  await page.getByText("Delivery paused.").waitFor()
+  console.log("PASS Owner dashboard mock connection, test dismissal and explicit announcement")
   await select.selectOption(other)
   page.once("dialog",dialog=>dialog.accept())
   await page.getByRole("button",{name:"Cancel event"}).click()
